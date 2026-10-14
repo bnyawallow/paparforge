@@ -12,6 +12,8 @@ import { SceneManagerModal } from '../scenes/SceneManagerModal';
 import { KeyboardShortcutsModal } from '../ui/KeyboardShortcutsModal';
 import { SnapToGridMenu } from './SnapToGridMenu';
 import { AlignmentToolbar } from '../toolbar/AlignmentToolbar';
+import { generateAFrameScene } from '../../lib/aframeGenerator';
+import { CasualAssetDrawer } from '../viewport/CasualAssetDrawer';
 import { useEditorStore } from '../../store/useEditorStore';
 import { 
   Layers, 
@@ -43,7 +45,19 @@ import {
   FolderPlus,
   Film,
   Box,
-  BookOpen
+  BookOpen,
+  ShieldAlert,
+  Terminal,
+  AlertCircle,
+  CheckCircle2,
+  Lock,
+  RefreshCw,
+  HelpCircle,
+  Video,
+  Smartphone,
+  Laptop,
+  Check,
+  Gamepad2
 } from 'lucide-react';
 import { useTheme } from '../../lib/theme';
 import { motion, AnimatePresence } from 'motion/react';
@@ -51,6 +65,8 @@ import { cn } from '../../lib/utils';
 
 export function EditorLayout() {
   const t = useTheme();
+  const editorMode = useEditorStore(state => state.editorMode);
+  const setEditorMode = useEditorStore(state => state.setEditorMode);
   const isPreviewMode = useEditorStore(state => state.isPreviewMode);
   const setPreviewMode = useEditorStore(state => state.setPreviewMode);
   const editingScriptObjectId = useEditorStore(state => state.editingScriptObjectId);
@@ -78,6 +94,225 @@ export function EditorLayout() {
   const activeSceneId = useEditorStore(state => state.activeSceneId);
   const openCreateSceneModal = useEditorStore(state => state.openCreateSceneModal);
   const activeSceneName = scenes[activeSceneId]?.name || 'Scene 1';
+
+  // Camera checking, Telemetry Logging & Real-time AR Preview setup
+  const [cameraAccess, setCameraAccess] = useState<'checking' | 'granted' | 'denied'>('checking');
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [telemetryLogs, setTelemetryLogs] = useState<{ timestamp: string; level: 'info' | 'warn' | 'error'; category: string; message: string }[]>([]);
+  const [diagnostics, setDiagnostics] = useState<{
+    status: string;
+    step: string;
+    errorCategory?: string;
+    errorDetails?: string;
+    actionStep?: string;
+    hardwareInfo?: string;
+  }>({
+    status: 'Idle',
+    step: 'Standing By'
+  });
+  const [showTelemetryConsole, setShowTelemetryConsole] = useState(false);
+  const [showPermissionGuideModal, setShowPermissionGuideModal] = useState(false);
+  const [isSimulatorBannerDismissed, setIsSimulatorBannerDismissed] = useState(false);
+  const [browserPermState, setBrowserPermState] = useState<'prompt' | 'granted' | 'denied' | 'unsupported'>('prompt');
+  const [permissionGuideTab, setPermissionGuideTab] = useState<'chrome' | 'safari' | 'ios' | 'android'>(() => {
+    if (typeof navigator !== 'undefined') {
+      const ua = navigator.userAgent.toLowerCase();
+      if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+      if (/android/.test(ua)) return 'android';
+      if (/safari/.test(ua) && !/chrome|chromium|edg/.test(ua)) return 'safari';
+    }
+    return 'chrome';
+  });
+
+  const addTelemetryLog = useCallback((level: 'info' | 'warn' | 'error', category: string, message: string) => {
+    const timestamp = new Date().toLocaleTimeString();
+    setTelemetryLogs(prev => [...prev, { timestamp, level, category, message }].slice(-100));
+    if (level === 'error') {
+      console.warn(`[Telemetry - ${category}] ${message}`);
+    } else if (level === 'warn') {
+      console.warn(`[Telemetry - ${category}] ${message}`);
+    } else {
+      console.log(`[Telemetry - ${category}] ${message}`);
+    }
+  }, []);
+
+  const runCameraDiagnostics = useCallback(async (isUserGesture = false) => {
+    if (!useEditorStore.getState().isPreviewMode) {
+      setCameraAccess('checking');
+      setPreviewBlobUrl(null);
+      setDiagnostics({ status: 'Idle', step: 'Standing By' });
+      return;
+    }
+
+    setCameraAccess('checking');
+    setIsSimulatorBannerDismissed(false);
+    setDiagnostics({ status: 'Initializing', step: isUserGesture ? 'User-Initiated Camera Request' : 'Checking Camera Capabilities' });
+    addTelemetryLog('info', 'Hardware Detection', isUserGesture ? 'User clicked Request Camera Permission' : 'Requesting camera stream...');
+
+    let hasVideoDevices = true;
+
+    // Asynchronously enumerate devices in the background without blocking the direct user gesture
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      navigator.mediaDevices.enumerateDevices()
+        .then(devices => {
+          const videoDevices = devices.filter(d => d.kind === 'videoinput');
+          hasVideoDevices = videoDevices.length > 0;
+          const availableCameras = videoDevices.map(d => d.label || 'Webcam Device');
+          addTelemetryLog('info', 'Hardware Detection', `Found ${videoDevices.length} camera(s): ${availableCameras.join(', ') || 'unnamed/unlabeled'}`);
+          setDiagnostics(prev => ({
+            ...prev,
+            hardwareInfo: `${videoDevices.length} camera(s) detected. Labels: ${availableCameras.slice(0, 3).join(', ') || 'Available'}`
+          }));
+        })
+        .catch(err => {
+          addTelemetryLog('warn', 'Hardware Detection', `Hardware query notification: ${err.message}`);
+        });
+    }
+
+    addTelemetryLog('info', 'Media Stream Request', 'Requesting camera stream via getUserMedia...');
+    setDiagnostics(prev => ({ ...prev, status: 'Testing Hardware', step: 'Requesting MediaStream' }));
+
+    const getStreamWithFallback = async () => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ 
+          video: { 
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          } 
+        });
+      } catch (firstErr: any) {
+        addTelemetryLog('warn', 'Constraint Fallback', `Environment camera constraint fallback (${firstErr.name}), retrying with generic video: true...`);
+        return await navigator.mediaDevices.getUserMedia({ video: true });
+      }
+    };
+
+    getStreamWithFallback()
+      .then(async (stream) => {
+        const videoTrack = stream.getVideoTracks()[0];
+        const trackLabel = videoTrack ? videoTrack.label : 'Default Camera';
+        const trackSettings = videoTrack ? JSON.stringify(videoTrack.getSettings()) : '{}';
+        
+        addTelemetryLog('info', 'Media Stream Success', `Granted camera stream: ${trackLabel}. Settings: ${trackSettings}`);
+        
+        stream.getTracks().forEach(track => {
+          track.stop();
+          addTelemetryLog('info', 'Hardware Unlock', `Closed test track to release lock: ${track.label}`);
+        });
+
+        setDiagnostics(prev => ({ ...prev, status: 'Publishing Stage', step: 'Compiling scene and generating same-origin route' }));
+        addTelemetryLog('info', 'Scene Generation', 'Generating standalone WebAR compiled HTML...');
+
+        try {
+          const compiledHtml = generateAFrameScene(useEditorStore.getState());
+          addTelemetryLog('info', 'Network Upload', 'POSTing preview html payload to Express backend...');
+          
+          const response = await fetch('/api/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ html: compiledHtml })
+          });
+
+          if (!response.ok) {
+            throw new Error(`Server responded with ${response.status} status`);
+          }
+
+          const data = await response.json();
+          if (data.url) {
+            addTelemetryLog('info', 'Route Ready', `Same-origin preview created successfully: ${data.url}`);
+            setPreviewBlobUrl(data.url);
+            setCameraAccess('granted');
+            setShowPermissionGuideModal(false);
+            setDiagnostics({ status: 'Success', step: 'Active AR Feed Started' });
+            useEditorStore.getState().addToast('Camera access granted! Real-time AR active.');
+          }
+        } catch (err: any) {
+          addTelemetryLog('warn', 'Scene Generation', `Failed to upload preview: ${err.message}`);
+          setCameraAccess('denied');
+          setDiagnostics({
+            status: 'Library/Server Error',
+            step: 'Asset compilation & Route registration failed',
+            errorCategory: 'Library / Same-Origin Initialization Failure',
+            errorDetails: err.message,
+            actionStep: 'Check Express backend server status or verify that preview endpoint is properly mounted.'
+          });
+          useEditorStore.getState().addToast('Preview compilation failed. Showing 3D Simulation fallback.');
+        }
+      })
+      .catch((err: any) => {
+        let errorCategory = 'Unknown Failure';
+        let actionStep = 'Restart browser or refresh the editor session.';
+        
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+          errorCategory = 'Browser-Level Blocking (Permission Denied)';
+          actionStep = 'Click the lock or camera icon in your browser URL bar, toggle camera access to "Allow", then click "Request Camera Permission".';
+          addTelemetryLog('warn', 'Security Blocked', 'Camera access blocked by browser-level permission rules.');
+        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError' || !hasVideoDevices) {
+          errorCategory = 'Hardware Compatibility (Camera Device Not Found)';
+          actionStep = 'No camera sensors were detected on this machine. Plug in an external webcam or use a device with an integrated camera.';
+          addTelemetryLog('warn', 'Hardware Missing', 'No videoinput devices found on system.');
+        } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+          errorCategory = 'Hardware Conflict (Webcam Locked)';
+          actionStep = 'The camera is currently locked or being used by another application (Zoom, Teams) or another browser tab. Please close other apps and retry.';
+          addTelemetryLog('warn', 'Hardware Locked', 'Camera track start failed. Hardware resource busy.');
+        } else if (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError') {
+          errorCategory = 'Constraints Mismatch (Hardware Compatibility)';
+          actionStep = 'The camera requested standard constraints that are incompatible with your webcam device.';
+          addTelemetryLog('warn', 'Constraints Failed', `Requested video dimensions are out of range: ${err.constraint || ''}`);
+        } else {
+          addTelemetryLog('warn', 'Initialization Error', `Camera getUserMedia rejected: ${err.message}`);
+        }
+
+        setCameraAccess('denied');
+        setDiagnostics({
+          status: 'Access Blocked',
+          step: 'Hardware acquisition aborted',
+          errorCategory,
+          errorDetails: err.message || String(err),
+          actionStep,
+          hardwareInfo: `Query complete.`
+        });
+      });
+  }, [addTelemetryLog]);
+
+  useEffect(() => {
+    runCameraDiagnostics(false);
+  }, [isPreviewMode, runCameraDiagnostics]);
+
+  // Window event listener for preview requests triggered from toolbar or shortcuts
+  useEffect(() => {
+    const handlePreviewRequest = () => {
+      runCameraDiagnostics(true);
+    };
+    window.addEventListener('ar-request-camera-preview', handlePreviewRequest);
+    return () => {
+      window.removeEventListener('ar-request-camera-preview', handlePreviewRequest);
+    };
+  }, [runCameraDiagnostics]);
+
+  // Automatic Permissions API listener - re-triggers camera as soon as user unblocks in browser bar
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'camera' as PermissionName })
+        .then((perm) => {
+          setBrowserPermState(perm.state as any);
+          perm.onchange = () => {
+            setBrowserPermState(perm.state as any);
+            addTelemetryLog('info', 'Permission Status Change', `Browser permission changed: ${perm.state}`);
+            if (perm.state === 'granted') {
+              if (useEditorStore.getState().isPreviewMode) {
+                runCameraDiagnostics(true);
+              }
+            } else if (perm.state === 'denied') {
+              setCameraAccess('denied');
+            }
+          };
+        })
+        .catch(() => {
+          setBrowserPermState('unsupported');
+        });
+    }
+  }, [addTelemetryLog, runCameraDiagnostics]);
 
   const [bottomHeight, setBottomHeight] = useState(224); // default 224px (h-56)
   const [leftWidth, setLeftWidth] = useState(240); // default 240px
@@ -502,7 +737,7 @@ export function EditorLayout() {
             {/* Desktop Collapsible Hierarchy Panel */}
             {!isMobile && (
               <AnimatePresence mode="wait">
-                {!isPreviewMode && !isLeftCollapsed && (
+                {!isPreviewMode && editorMode !== 'casual' && !isLeftCollapsed && (
                   <motion.div
                     key="hierarchy-panel"
                     initial={{ opacity: 0, width: 0 }}
@@ -532,7 +767,7 @@ export function EditorLayout() {
             )}
 
             {/* Desktop Left Edge Uncollapse Button (When Left Panel is Collapsed) */}
-            {!isMobile && !isPreviewMode && isLeftCollapsed && (
+            {!isMobile && !isPreviewMode && editorMode !== 'casual' && isLeftCollapsed && (
               <button
                 onClick={() => setIsLeftCollapsed(false)}
                 className="absolute left-2 top-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#141417]/90 hover:bg-[#1f1f24] border border-[#333] hover:border-blue-500/50 text-gray-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shadow-xl backdrop-blur-md transition-all cursor-pointer group"
@@ -560,6 +795,38 @@ export function EditorLayout() {
                     }
                   }}
                 >
+                  {/* Casual vs Normal Toggle (Mobile) */}
+                  {!isPreviewMode && (
+                    <div className="flex items-center bg-[#1B1B22] p-0.5 rounded-xl border border-white/10 shrink-0 shadow-inner mr-1">
+                      <button
+                        onClick={() => setEditorMode('casual')}
+                        className={cn(
+                          "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
+                          editorMode === 'casual'
+                            ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md font-extrabold"
+                            : "text-gray-400 hover:text-white"
+                        )}
+                        title="Casual Mode: Simple game-like editor with bottom asset shelf and surface snapping"
+                      >
+                        <Gamepad2 size={12} />
+                        <span>Casual</span>
+                      </button>
+                      <button
+                        onClick={() => setEditorMode('normal')}
+                        className={cn(
+                          "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
+                          editorMode === 'normal'
+                            ? "bg-blue-600 text-white shadow-md font-extrabold"
+                            : "text-gray-400 hover:text-white"
+                        )}
+                        title="Normal Mode: Standard workspace with scene hierarchy and inspector"
+                      >
+                        <Sliders size={12} />
+                        <span>Normal</span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Integrated View Mode Toggle Pill (Editor / Preview) - Ergonomic position in Mobile Nav without overlapping */}
                   <div className="flex items-center bg-[#1B1B22] p-0.5 rounded-xl border border-white/10 shrink-0 shadow-inner">
                     <button
@@ -578,7 +845,10 @@ export function EditorLayout() {
                     </button>
                     <button
                       id="mobile-top-preview-btn"
-                      onClick={() => setPreviewMode(true)}
+                      onClick={() => {
+                        setPreviewMode(true);
+                        runCameraDiagnostics(true);
+                      }}
                       className={cn(
                         "flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
                         isPreviewMode 
@@ -592,68 +862,72 @@ export function EditorLayout() {
                     </button>
                   </div>
 
-                  <div className="h-5 w-px bg-white/10 shrink-0 mx-0.5" />
+                  {editorMode !== 'casual' && (
+                    <>
+                      <div className="h-5 w-px bg-white/10 shrink-0 mx-0.5" />
 
-                  {/* Scene Hierarchy Trigger */}
-                  <button
-                    onClick={() => setMobileDrawer(d => d === 'hierarchy' ? 'none' : 'hierarchy')}
-                    className={cn(
-                      "h-8.5 px-2.5 rounded-xl border backdrop-blur-xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
-                      mobileDrawer === 'hierarchy'
-                        ? "bg-blue-600 text-white border-blue-400 shadow-blue-500/30"
-                        : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-blue-500/40"
-                    )}
-                    title="Scene Objects & Hierarchy"
-                  >
-                    <Layers size={13} className={mobileDrawer === 'hierarchy' ? "text-white" : "text-blue-400"} />
-                    <span>Scene</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/15 font-mono font-bold">
-                      {totalObjectCount}
-                    </span>
-                  </button>
+                      {/* Scene Hierarchy Trigger */}
+                      <button
+                        onClick={() => setMobileDrawer(d => d === 'hierarchy' ? 'none' : 'hierarchy')}
+                        className={cn(
+                          "h-8.5 px-2.5 rounded-xl border backdrop-blur-xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
+                          mobileDrawer === 'hierarchy'
+                            ? "bg-blue-600 text-white border-blue-400 shadow-blue-500/30"
+                            : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-blue-500/40"
+                        )}
+                        title="Scene Objects & Hierarchy"
+                      >
+                        <Layers size={13} className={mobileDrawer === 'hierarchy' ? "text-white" : "text-blue-400"} />
+                        <span>Scene</span>
+                        <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/15 font-mono font-bold">
+                          {totalObjectCount}
+                        </span>
+                      </button>
 
-                  {/* Active Scene Pill with Add Scene shortcut */}
-                  <button
-                    onClick={() => openCreateSceneModal()}
-                    className="h-8.5 px-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white flex items-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all shrink-0 max-w-[140px]"
-                    title={`Current Scene: "${activeSceneName}". Tap to add or manage scenes.`}
-                  >
-                    <Film size={12} className="text-purple-400 shrink-0" />
-                    <span className="truncate">{activeSceneName}</span>
-                    <Plus size={11} className="text-gray-400 shrink-0 stroke-[3]" />
-                  </button>
+                      {/* Active Scene Pill with Add Scene shortcut */}
+                      <button
+                        onClick={() => openCreateSceneModal()}
+                        className="h-8.5 px-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white flex items-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all shrink-0 max-w-[140px]"
+                        title={`Current Scene: "${activeSceneName}". Tap to add or manage scenes.`}
+                      >
+                        <Film size={12} className="text-purple-400 shrink-0" />
+                        <span className="truncate">{activeSceneName}</span>
+                        <Plus size={11} className="text-gray-400 shrink-0 stroke-[3]" />
+                      </button>
 
-                  {/* Animation Controller Toggle */}
-                  <button
-                    onClick={() => setShowAnimationController(v => !v)}
-                    className={cn(
-                      "h-8.5 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
-                      showAnimationController
-                        ? "bg-cyan-600 text-white border-cyan-400 shadow-cyan-500/30"
-                        : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-cyan-500/40"
-                    )}
-                    title="Toggle Keyframe Animation Controller Panel"
-                  >
-                    <Film size={12} className={showAnimationController ? "text-white" : "text-cyan-400"} />
-                    <span>Anim</span>
-                  </button>
+                      {/* Animation Controller Toggle */}
+                      <button
+                        onClick={() => setShowAnimationController(v => !v)}
+                        className={cn(
+                          "h-8.5 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
+                          showAnimationController
+                            ? "bg-cyan-600 text-white border-cyan-400 shadow-cyan-500/30"
+                            : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-cyan-500/40"
+                        )}
+                        title="Toggle Keyframe Animation Controller Panel"
+                      >
+                        <Film size={12} className={showAnimationController ? "text-white" : "text-cyan-400"} />
+                        <span>Anim</span>
+                      </button>
 
-                  {/* Object Properties Inspector */}
-                  <button
-                    onClick={() => setMobileDrawer(d => d === 'inspector' ? 'none' : 'inspector')}
-                    className={cn(
-                      "h-8.5 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0 max-w-[140px]",
-                      mobileDrawer === 'inspector'
-                        ? "bg-blue-600 text-white border-blue-400 shadow-blue-500/30"
-                        : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-blue-500/40"
-                    )}
-                    title="Toggle Object Properties Inspector"
-                  >
-                    <Sliders size={12} className={mobileDrawer === 'inspector' ? "text-white" : "text-blue-400"} />
-                    <span className="truncate">
-                      {selectedObject ? selectedObject.name : 'Properties'}
-                    </span>
-                  </button>
+                      {/* Object Properties Inspector */}
+                      <button
+                        onClick={() => setMobileDrawer(d => d === 'inspector' ? 'none' : 'inspector')}
+                        className={cn(
+                          "h-8.5 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0 max-w-[140px]",
+                          mobileDrawer === 'inspector'
+                            ? "bg-blue-600 text-white border-blue-400 shadow-blue-500/30"
+                            : "bg-white/5 text-gray-200 hover:text-white border-white/10 hover:border-blue-500/40"
+                        )}
+                        title="Toggle Object Properties Inspector"
+                      >
+                        <Sliders size={12} className={mobileDrawer === 'inspector' ? "text-white" : "text-blue-400"} />
+                        <span className="truncate">
+                          {selectedObject ? selectedObject.name : 'Properties'}
+                        </span>
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {/* Floating Multi-Selection Action Island (Visible when 2+ objects selected, scrollable) */}
@@ -729,11 +1003,43 @@ export function EditorLayout() {
                 ></div>
               )}
 
-              {/* View Mode Toggle: Editor vs Preview (Floating at Top Center of Viewport on Desktop ONLY - never overlaps mobile editor nav!) */}
+              {/* View Mode Toggle: Editor vs Preview + Casual vs Normal Mode Switch */}
               <div 
                 id="view-mode-toggle-container"
-                className="hidden md:flex absolute top-3 left-1/2 -translate-x-1/2 z-40 items-center bg-[#131317]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-1 shadow-2xl pointer-events-auto ring-1 ring-black/50"
+                className="hidden md:flex absolute top-3 left-1/2 -translate-x-1/2 z-40 items-center bg-[#131317]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-1 shadow-2xl pointer-events-auto ring-1 ring-black/50 gap-1"
               >
+                {/* Casual (Game) vs Normal (Pro) Switch */}
+                {!isPreviewMode && (
+                  <div className="flex items-center bg-black/40 rounded-xl p-0.5 border border-white/10 mr-0.5">
+                    <button
+                      onClick={() => setEditorMode('casual')}
+                      className={cn(
+                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
+                        editorMode === 'casual'
+                          ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/30 font-extrabold"
+                          : "text-gray-400 hover:text-white hover:bg-white/5"
+                      )}
+                      title="Casual Mode: Simple game-like drag & drop editor with surface snapping and clean playful gizmos"
+                    >
+                      <Gamepad2 size={13} />
+                      <span>Casual</span>
+                    </button>
+                    <button
+                      onClick={() => setEditorMode('normal')}
+                      className={cn(
+                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
+                        editorMode === 'normal'
+                          ? "bg-blue-600 text-white shadow-md shadow-blue-500/40 font-extrabold"
+                          : "text-gray-400 hover:text-white hover:bg-white/5"
+                      )}
+                      title="Normal Mode: Full standard 3D workspace with hierarchy and inspector"
+                    >
+                      <Sliders size={13} />
+                      <span>Normal</span>
+                    </button>
+                  </div>
+                )}
+
                 <button
                   id="view-mode-editor-btn"
                   onClick={() => setPreviewMode(false)}
@@ -750,7 +1056,10 @@ export function EditorLayout() {
                 </button>
                 <button
                   id="view-mode-preview-btn"
-                  onClick={() => setPreviewMode(true)}
+                  onClick={() => {
+                    setPreviewMode(true);
+                    runCameraDiagnostics(true);
+                  }}
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
                     isPreviewMode
@@ -764,7 +1073,95 @@ export function EditorLayout() {
                 </button>
               </div>
 
-              <Viewport />
+              {isPreviewMode && cameraAccess === 'checking' && (
+                <div className="absolute inset-0 z-10 w-full h-full bg-[#0a0a0d] flex flex-col items-center justify-center text-white">
+                  <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+                  <span className="font-mono text-xs text-neutral-400 tracking-wider">Validating camera capabilities...</span>
+                </div>
+              )}
+
+              {isPreviewMode && cameraAccess === 'granted' ? (
+                <div className="absolute inset-0 z-10 w-full h-full bg-black select-none pointer-events-auto">
+                  <iframe
+                    src={previewBlobUrl || undefined}
+                    className="w-full h-full border-none"
+                    title="Real-Time AR Viewport"
+                    allow="camera; microphone; accelerometer; gyroscope; magnetometer; xr-spatial-tracking; xr; display-capture"
+                  />
+                  
+                  {/* Floating AR Active Badge */}
+                  <div className="absolute bottom-4 right-4 z-20 px-3 py-1.5 rounded-xl bg-black/85 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold tracking-wider backdrop-blur-md shadow-2xl flex items-center gap-1.5 select-none pointer-events-none uppercase">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    <span>Real-Time AR Active</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="absolute inset-0 z-10 w-full h-full">
+                  <Viewport />
+                  {isPreviewMode && cameraAccess === 'denied' && !isSimulatorBannerDismissed && (
+                    <div className="absolute top-14 left-4 z-40 bg-[#131317]/95 border border-amber-500/35 backdrop-blur-xl shadow-2xl rounded-2xl p-4 flex flex-col gap-3 max-w-md pointer-events-auto ring-1 ring-black/50 animate-in fade-in slide-in-from-top-2 duration-200">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider font-mono">
+                          <ShieldAlert size={16} className="shrink-0" />
+                          <span>Camera Access Blocked</span>
+                        </div>
+                        <button
+                          onClick={() => setIsSimulatorBannerDismissed(true)}
+                          className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer text-xs"
+                          title="Dismiss banner and continue with 3D Simulator"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      <p className="text-[11px] text-gray-200 font-medium leading-relaxed">
+                        Camera access is currently blocked by your browser settings. The <strong>3D Simulator</strong> is active so you can continue testing all features without camera hardware.
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          onClick={() => runCameraDiagnostics(true)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/30 cursor-pointer active:scale-95 transition-all"
+                          title="Ask browser for camera permission again"
+                        >
+                          <RefreshCw size={12} />
+                          <span>Request Camera</span>
+                        </button>
+
+                        <button
+                          onClick={() => setShowPermissionGuideModal(true)}
+                          className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                          title="Step-by-step instructions to unblock in your browser address bar"
+                        >
+                          <Lock size={12} />
+                          <span>How to Unblock (Guide)</span>
+                        </button>
+
+                        <button
+                          onClick={() => setShowTelemetryConsole(true)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white border border-white/10 text-xs font-semibold flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                          title="View diagnostic telemetry logs"
+                        >
+                          <Terminal size={11} />
+                          <span>Logs</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isPreviewMode && cameraAccess === 'denied' && isSimulatorBannerDismissed && (
+                    <button
+                      onClick={() => setIsSimulatorBannerDismissed(false)}
+                      className="absolute top-14 left-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418]/90 border border-amber-500/30 hover:border-amber-400 text-amber-300 text-[11px] font-bold backdrop-blur-md shadow-xl hover:bg-[#1C1C22] transition-all cursor-pointer pointer-events-auto"
+                      title="Camera access blocked. Click to re-request or see unblock guide."
+                    >
+                      <ShieldAlert size={13} className="text-amber-400" />
+                      <span>3D Simulator (Camera Blocked)</span>
+                      <span className="text-[10px] underline ml-1 text-amber-200">Options</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Floating Animation Controller Overlay */}
               {!isPreviewMode && showAnimationController && (
@@ -772,10 +1169,15 @@ export function EditorLayout() {
                   <AnimationControllerPanel onClose={() => setShowAnimationController(false)} />
                 </div>
               )}
+
+              {/* Casual Mode Bottom Docked Asset Shelf */}
+              {!isPreviewMode && editorMode === 'casual' && (
+                <CasualAssetDrawer />
+              )}
             </div>
 
             {/* Desktop Right Edge Uncollapse Button (When Right Panel is Collapsed) */}
-            {!isMobile && !isPreviewMode && isRightCollapsed && (
+            {!isMobile && !isPreviewMode && editorMode !== 'casual' && isRightCollapsed && (
               <button
                 onClick={() => setIsRightCollapsed(false)}
                 className="absolute right-2 top-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#141417]/90 hover:bg-[#1f1f24] border border-[#333] hover:border-blue-500/50 text-gray-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shadow-xl backdrop-blur-md transition-all cursor-pointer group"
@@ -790,7 +1192,7 @@ export function EditorLayout() {
             {/* Desktop Collapsible Inspector Panel */}
             {!isMobile && (
               <AnimatePresence mode="wait">
-                {!isPreviewMode && !isRightCollapsed && (
+                {!isPreviewMode && editorMode !== 'casual' && !isRightCollapsed && (
                   <motion.div
                     key="inspector-panel"
                     initial={{ opacity: 0, width: 0 }}
@@ -852,7 +1254,7 @@ export function EditorLayout() {
       </div>
 
       {/* Mobile Touch-Optimized Navigation Dock (Scrollable with Horizontal Drag/Touch) */}
-      {isMobile && !isPreviewMode && (
+      {isMobile && !isPreviewMode && editorMode !== 'casual' && (
         <div className="relative w-full shrink-0 z-40 select-none">
           {/* Scroll Left Chevron Hint Button */}
           {canScrollLeft && (
@@ -916,7 +1318,10 @@ export function EditorLayout() {
               </button>
               <button
                 id="mobile-nav-preview-toggle-btn"
-                onClick={() => setPreviewMode(true)}
+                onClick={() => {
+                  setPreviewMode(true);
+                  runCameraDiagnostics(true);
+                }}
                 className={cn(
                   "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95",
                   isPreviewMode 
@@ -1276,6 +1681,288 @@ export function EditorLayout() {
           ))}
         </AnimatePresence>
       </div>
+
+      {/* Real-time Diagnostics & Camera Telemetry Console Modal */}
+      {showTelemetryConsole && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+          <div className="bg-[#121215] border border-[#2A2A30] w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl flex flex-col h-[80vh] animate-in fade-in zoom-in-95 duration-200">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-[#25252B] bg-[#17171C] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Terminal className="text-amber-500" size={16} />
+                <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-widest text-white font-mono">Camera Hardware Diagnostics</h3>
+              </div>
+              <button 
+                onClick={() => setShowTelemetryConsole(false)}
+                className="p-1 hover:bg-[#252528] rounded-md text-gray-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 p-5 overflow-y-auto space-y-4 font-sans text-xs text-gray-300">
+              {/* Telemetry Summary Card */}
+              <div className="p-4 bg-[#1A1A1E] border border-[#2A2A30] rounded-xl space-y-2.5">
+                <div className="flex items-center gap-2 text-amber-400 font-bold font-mono text-[10px] uppercase">
+                  <ShieldAlert size={14} />
+                  <span>Telemetry Category: {diagnostics.errorCategory || "Unknown Block"}</span>
+                </div>
+                <div className="text-[11px] text-gray-200 font-semibold leading-relaxed">
+                  <strong>Diagnostic Status:</strong> {diagnostics.step}
+                </div>
+                <div className="text-[10px] text-red-400 font-mono bg-red-950/20 border border-red-900/30 p-2.5 rounded-lg break-all">
+                  <strong>Exception Details:</strong> {diagnostics.errorDetails || "No exception thrown yet."}
+                </div>
+                {diagnostics.hardwareInfo && (
+                  <div className="text-[10px] text-cyan-400 font-mono">
+                    <strong>Hardware Info:</strong> {diagnostics.hardwareInfo}
+                  </div>
+                )}
+                <div className="p-3 bg-emerald-950/20 border border-emerald-900/30 text-emerald-300 rounded-lg space-y-1">
+                  <strong className="text-[9px] uppercase tracking-wider text-emerald-400 block font-bold">Recommended Resolution Steps:</strong>
+                  <p className="text-[10px] leading-relaxed">{diagnostics.actionStep || "Ensure no other app is locked onto the webcam."}</p>
+                </div>
+              </div>
+
+              {/* Logs Title */}
+              <div className="text-[10px] font-extrabold uppercase tracking-widest text-gray-400 font-mono flex items-center justify-between">
+                <span>Detailed Telemetry Timeline</span>
+                <span className="text-[9px] text-neutral-500 font-mono">Logs: {telemetryLogs.length}</span>
+              </div>
+
+              {/* Sequential Logs Window */}
+              <div className="bg-[#0A0A0C] border border-[#1E1E22] rounded-xl p-3 h-56 overflow-y-auto font-mono text-[10px] space-y-1.5 scrollbar-thin">
+                {telemetryLogs.length === 0 ? (
+                  <div className="text-gray-500 italic text-center py-16">No telemetry checks executed yet. Enter preview mode to initiate.</div>
+                ) : (
+                  telemetryLogs.map((log, index) => (
+                    <div key={index} className={`flex items-start gap-2 ${
+                      log.level === 'error' ? 'text-red-400' : log.level === 'warn' ? 'text-amber-400' : 'text-neutral-400'
+                    }`}>
+                      <span className="text-neutral-600 shrink-0 font-bold font-mono">[{log.timestamp}]</span>
+                      <span className={`px-1.5 py-0.2 rounded text-[8px] font-extrabold font-mono shrink-0 uppercase tracking-wider ${
+                        log.level === 'error' ? 'bg-red-950/35 text-red-400 border border-red-900/40' : log.level === 'warn' ? 'bg-amber-950/35 text-amber-400 border border-amber-900/40' : 'bg-neutral-800 text-neutral-300 border border-neutral-700'
+                      }`}>
+                        {log.category}
+                      </span>
+                      <span className="break-all text-neutral-200">{log.message}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3.5 border-t border-[#25252B] bg-[#141417] flex justify-end gap-2">
+              <button 
+                onClick={() => {
+                  setShowTelemetryConsole(false);
+                  useEditorStore.getState().setPreviewMode(false);
+                  setTimeout(() => useEditorStore.getState().setPreviewMode(true), 150);
+                }}
+                className="px-4 py-1.5 bg-[#1F1F24] hover:bg-[#2A2A30] text-[10px] font-bold rounded-lg text-white transition-colors cursor-pointer border border-[#333]"
+              >
+                Re-Run Diagnostics
+              </button>
+              <button 
+                onClick={() => setShowTelemetryConsole(false)}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-[10px] font-bold rounded-lg text-white transition-colors cursor-pointer"
+              >
+                Close Diagnostic Console
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Camera Permission Helper Guide Modal */}
+      {showPermissionGuideModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-[#141418] border border-[#2B2B34] w-full max-w-xl rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh] ring-1 ring-white/10">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-[#25252E] bg-[#191920] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                  <Camera size={16} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Allow Camera Access in Your Browser</h3>
+                  <p className="text-[11px] text-gray-400">WebAR requires camera permission to display AR objects in your space</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowPermissionGuideModal(false)}
+                className="p-1.5 hover:bg-white/10 rounded-lg text-gray-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Browser Selector Tabs */}
+            <div className="flex items-center border-b border-[#25252E] bg-[#101014] px-3 gap-1 overflow-x-auto scrollbar-none py-1.5">
+              <button
+                onClick={() => setPermissionGuideTab('chrome')}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                  permissionGuideTab === 'chrome'
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-gray-400 hover:text-white hover:bg-white/5"
+                )}
+              >
+                <Laptop size={13} />
+                <span>Chrome & Edge</span>
+              </button>
+              <button
+                onClick={() => setPermissionGuideTab('safari')}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                  permissionGuideTab === 'safari'
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-gray-400 hover:text-white hover:bg-white/5"
+                )}
+              >
+                <Laptop size={13} />
+                <span>Safari (macOS)</span>
+              </button>
+              <button
+                onClick={() => setPermissionGuideTab('ios')}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                  permissionGuideTab === 'ios'
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-gray-400 hover:text-white hover:bg-white/5"
+                )}
+              >
+                <Smartphone size={13} />
+                <span>iOS Safari</span>
+              </button>
+              <button
+                onClick={() => setPermissionGuideTab('android')}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                  permissionGuideTab === 'android'
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-gray-400 hover:text-white hover:bg-white/5"
+                )}
+              >
+                <Smartphone size={13} />
+                <span>Android Chrome</span>
+              </button>
+            </div>
+
+            {/* Tab Body */}
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Browser Address Bar Illustration */}
+              <div className="p-3.5 bg-[#0C0C0F] border border-[#22222A] rounded-xl flex flex-col gap-2">
+                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider font-mono">Browser Address Bar</span>
+                <div className="flex items-center gap-2 bg-[#1A1A22] border border-[#33333F] rounded-lg px-3 py-2 text-gray-300 font-mono text-xs">
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/40 text-[10px] font-bold animate-pulse">
+                    <Lock size={11} />
+                    <span>Click Here</span>
+                  </div>
+                  <span className="text-gray-500">https://</span>
+                  <span className="text-white font-medium truncate flex-1">your-ar-app.run.app</span>
+                  <span className="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">Camera 🚫</span>
+                </div>
+              </div>
+
+              {/* Step by step list */}
+              {permissionGuideTab === 'chrome' && (
+                <div className="space-y-2.5 text-gray-300">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">1</span>
+                    <p className="leading-relaxed">Click the <strong>Tune / Settings icon</strong> (or <strong>Lock / Camera icon</strong>) directly to the left of the website address in your browser bar.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">2</span>
+                    <p className="leading-relaxed">Find the <strong>Camera</strong> toggle and switch it from <em>Blocked</em> to <strong>Allow</strong> (or click <em>Reset permission</em>).</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">3</span>
+                    <p className="leading-relaxed">Click <strong>"Test Camera Now"</strong> below. The editor will instantly start the real-time camera feed!</p>
+                  </div>
+                </div>
+              )}
+
+              {permissionGuideTab === 'safari' && (
+                <div className="space-y-2.5 text-gray-300">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">1</span>
+                    <p className="leading-relaxed">In the top macOS menu bar, click <strong>Safari</strong> and select <strong>Settings for This Website...</strong></p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">2</span>
+                    <p className="leading-relaxed">In the popover next to <strong>Camera</strong>, change the setting to <strong>Allow</strong>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">3</span>
+                    <p className="leading-relaxed">Click <strong>"Test Camera Now"</strong> below to begin testing in AR.</p>
+                  </div>
+                </div>
+              )}
+
+              {permissionGuideTab === 'ios' && (
+                <div className="space-y-2.5 text-gray-300">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">1</span>
+                    <p className="leading-relaxed">Tap the <strong>"aA"</strong> or <strong>Page Settings</strong> icon on the left side of Safari's address bar.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">2</span>
+                    <p className="leading-relaxed">Tap <strong>Website Settings</strong>, then tap <strong>Camera</strong> and choose <strong>Allow</strong>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">3</span>
+                    <p className="leading-relaxed">Tap <em>Done</em> and tap <strong>"Test Camera Now"</strong> below.</p>
+                  </div>
+                </div>
+              )}
+
+              {permissionGuideTab === 'android' && (
+                <div className="space-y-2.5 text-gray-300">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">1</span>
+                    <p className="leading-relaxed">Tap the <strong>Lock / Tune icon</strong> next to the web address at the top.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">2</span>
+                    <p className="leading-relaxed">Tap <strong>Permissions</strong> &rarr; <strong>Camera</strong>, and select <strong>Allow</strong>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600/30 text-blue-400 font-bold flex items-center justify-center shrink-0 text-xs">3</span>
+                    <p className="leading-relaxed">Tap <strong>"Test Camera Now"</strong> below.</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Informative Note */}
+              <div className="p-3 bg-neutral-900/60 border border-neutral-800 rounded-xl text-[11px] text-gray-400 leading-relaxed">
+                💡 <strong>Why does the browser ask?</strong> Web browsers enforce strict security rules to prevent websites from accessing cameras without explicit consent. Once allowed, the browser remembers this site and you will not have to repeat these steps.
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 border-t border-[#25252E] bg-[#191920] flex items-center justify-between gap-2">
+              <button
+                onClick={() => setShowPermissionGuideModal(false)}
+                className="px-3.5 py-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer text-xs font-semibold"
+              >
+                Use 3D Simulator
+              </button>
+              <button
+                onClick={() => {
+                  runCameraDiagnostics(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition-all cursor-pointer active:scale-95"
+              >
+                <RefreshCw size={13} />
+                <span>Test Camera Now</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

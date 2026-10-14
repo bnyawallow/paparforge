@@ -63,6 +63,8 @@ export interface ActionData {
     | 'setHideOverlap'
     | 'triggerHaptic'
     | 'copyToClipboard'
+    | 'triggerEntrance'
+    | 'triggerExit'
     | 'takeScreenshot';
   targetId?: string; // which object it targets (if empty, assumes self)
   transitionTargetStateId?: string; // for 'transition' action
@@ -179,6 +181,9 @@ export interface ProjectSettings {
   imageTargetName: string | null;
   trackingMode?: 'image' | 'face' | 'surface' | 'world' | 'none';
   targetMode?: 'single' | 'multi';
+  worldGroundOffset?: number;
+  worldShowGrid?: boolean;
+  worldLightEstimation?: boolean;
   surfaceOrientation?: 'horizontal' | 'vertical' | 'any';
   surfaceType?: 'floor' | 'table' | 'wall' | 'any';
   surfacePlacementMethod?: 'tap' | 'reticle' | 'instant';
@@ -186,9 +191,16 @@ export interface ProjectSettings {
   surfaceShowGrid?: boolean;
   surfaceGridSize?: number;
   surfaceAnchorHeight?: number;
+  surfaceShowDimensions?: boolean;
+  surfaceShadowIntensity?: number;
+  surfaceElevationOffset?: number;
+  surfaceLightingPreset?: 'studio' | 'daylight' | 'sunset' | 'warm';
   faceAnchor?: 'head' | 'nose' | 'forehead' | 'chin' | 'leftEye' | 'rightEye' | 'mouth';
   showFaceMesh?: boolean;
   showFaceOccluder?: boolean;
+  faceMotionSimEnabled?: boolean;
+  faceLandmarkWireframe?: boolean;
+  faceOccluderGhost?: boolean;
   faceMeshType?: 'sparkar' | 'robbieTemplate' | 'robbieFeminine' | 'robbieMasculine' | 'robbieTrackingMap' | 'robbieMask' | 'robbieMaskA' | 'robbieMaskB' | 'robbieStaticMesh' | 'trackingMap' | 'wireframe' | 'default' | 'custom';
   faceMeshTextureUrl?: string;
   faceOccluderType?: 'sparkarRealistic' | 'robbieRealistic' | 'default' | 'none';
@@ -323,6 +335,9 @@ export interface EditorState {
   setTransformApplyMode: (mode: 'all' | 'activeStateOnly') => void;
 
   assets: Asset[];
+  editorMode: 'normal' | 'casual';
+  setEditorMode: (mode: 'normal' | 'casual') => void;
+  toggleEditorMode: () => void;
   isPreviewMode: boolean;
   liveInteractionsInDesign: boolean;
   setLiveInteractionsInDesign: (enabled: boolean) => void;
@@ -352,6 +367,13 @@ export interface EditorState {
   surfaceSnapEnabled: boolean;
   setSurfaceSnapEnabled: (enabled: boolean) => void;
   toggleSurfaceSnap: () => void;
+  surfaceDimensionOverlayEnabled: boolean;
+  setSurfaceDimensionOverlayEnabled: (enabled: boolean) => void;
+  toggleSurfaceDimensionOverlay: () => void;
+  faceMotionSimEnabled: boolean;
+  setFaceMotionSimEnabled: (enabled: boolean) => void;
+  toggleFaceMotionSim: () => void;
+  snapSelectedToFaceAnchor: (anchor?: string) => void;
   gridSnapEnabled: boolean;
   gridSnapIncrement: number; // in meters (units)
   rotationSnapEnabled: boolean;

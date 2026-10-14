@@ -1509,8 +1509,11 @@ class ModelErrorBoundary extends React.Component<
   }
 }
 
+import { getSanitizedModelUrl } from './Viewport';
+
 function IconModel({ url, fallback }: { url: string; fallback: React.ReactNode }) {
-  const { scene } = useGLTF(url);
+  const sanitizedUrl = React.useMemo(() => getSanitizedModelUrl(url), [url]);
+  const { scene } = useGLTF(sanitizedUrl);
   const normalized = React.useMemo(() => {
     if (!scene) return null;
     const clone = scene.clone(true);

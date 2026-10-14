@@ -3,11 +3,12 @@ import {
   Settings, Edit3, Camera, Undo2, Redo2, Globe, 
   FolderOpen, Edit2, Check, Save, Sun, Moon, LogOut, ShieldAlert, History, QrCode, Printer, LayoutTemplate,
   Image as ImageIcon, Smile, Sliders, Gauge, Sparkles, ChevronLeft, ChevronRight, Maximize, Minimize,
-  Keyboard, Smartphone, BookOpen, HelpCircle
+  Keyboard, Smartphone, BookOpen, HelpCircle, Gamepad2
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { PublishModal } from './PublishModal';
+import { TestInARModal } from './TestInARModal';
 import { SettingsModal } from './SettingsModal';
 import { ProjectDashboardModal } from './ProjectDashboardModal';
 import { VersionHistoryModal } from './VersionHistoryModal';
@@ -28,6 +29,8 @@ export function Toolbar() {
   const { 
     isPreviewMode, 
     setPreviewMode,
+    editorMode,
+    setEditorMode,
     past,
     future,
     undo,
@@ -61,6 +64,7 @@ export function Toolbar() {
   const navigate = useNavigate();
 
   const [showPublish, setShowPublish] = useState(false);
+  const [showTestInAR, setShowTestInAR] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -244,108 +248,130 @@ export function Toolbar() {
               }
             }}
           >
-            {/* Asset Browser Trigger */}
-            <button 
-              onClick={() => useEditorStore.getState().openAssetBrowser('models')}
-              className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight 
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' 
-                  : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
-              }`}
-              title="Open 3D Asset Browser & Models Library"
-            >
-              <FolderOpen size={13} />
-              <span className="text-[11px] whitespace-nowrap">Assets</span>
-            </button>
+            {/* In Casual Mode: Show clean friendly Snapping pill */}
+            {editorMode === 'casual' ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => useEditorStore.getState().toggleSurfaceSnap()}
+                  className={`px-2.5 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
+                    useEditorStore.getState().surfaceSnapEnabled
+                      ? 'bg-emerald-950/40 text-emerald-300 border-emerald-500/40 shadow-sm'
+                      : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                  }`}
+                  title="Toggle automatic surface snapping to ground / plane"
+                >
+                  <span className="text-xs">🧲</span>
+                  <span className="text-[11px] whitespace-nowrap">
+                    {useEditorStore.getState().surfaceSnapEnabled ? 'Surface Snap: ON' : 'Surface Snap: OFF'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Asset Browser Trigger */}
+                <button 
+                  onClick={() => useEditorStore.getState().openAssetBrowser('models')}
+                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight 
+                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' 
+                      : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
+                  }`}
+                  title="Open 3D Asset Browser & Models Library"
+                >
+                  <FolderOpen size={13} />
+                  <span className="text-[11px] whitespace-nowrap">Assets</span>
+                </button>
 
-            {/* Snap to Grid & Advertising Alignment Tool */}
-            <SnapToGridMenu />
+                {/* Snap to Grid & Advertising Alignment Tool */}
+                <SnapToGridMenu />
 
-            {/* Alignment & Distribution Tool */}
-            <AlignmentMenu />
+                {/* Alignment & Distribution Tool */}
+                <AlignmentMenu />
 
-            {/* UI Optimizer & Resolution Trigger */}
-            <button
-              onClick={() => setIsUIOptimizerOpen(true)}
-              className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight
-                  ? 'bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border-cyan-200'
-                  : 'bg-cyan-950/30 hover:bg-cyan-950/50 text-cyan-400 border-cyan-500/30'
-              }`}
-              title="UI Optimizer & Device Viewport Resolution Manager"
-            >
-              <Gauge size={13} className="text-cyan-400 animate-pulse" />
-              <span className="text-[11px] whitespace-nowrap">Optimizer</span>
-            </button>
+                {/* UI Optimizer & Resolution Trigger */}
+                <button
+                  onClick={() => setIsUIOptimizerOpen(true)}
+                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight
+                      ? 'bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border-cyan-200'
+                      : 'bg-cyan-950/30 hover:bg-cyan-950/50 text-cyan-400 border-cyan-500/30'
+                  }`}
+                  title="UI Optimizer & Device Viewport Resolution Manager"
+                >
+                  <Gauge size={13} className="text-cyan-400 animate-pulse" />
+                  <span className="text-[11px] whitespace-nowrap">Optimizer</span>
+                </button>
 
-            {/* Quick Mobile 3D Mesh Optimizer */}
-            <button
-              onClick={() => optimizeAllSceneMeshesForMobile()}
-              className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                  : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
-              }`}
-              title="Optimize all 3D asset meshes for mobile (Alt+M)"
-              aria-label="Optimize all 3D asset meshes for mobile"
-            >
-              <Smartphone size={13} className="text-emerald-400" />
-              <span className="text-[11px] whitespace-nowrap">Mobile 3D</span>
-            </button>
+                {/* Quick Mobile 3D Mesh Optimizer */}
+                <button
+                  onClick={() => optimizeAllSceneMeshesForMobile()}
+                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight
+                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                      : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
+                  }`}
+                  title="Optimize all 3D asset meshes for mobile (Alt+M)"
+                  aria-label="Optimize all 3D asset meshes for mobile"
+                >
+                  <Smartphone size={13} className="text-emerald-400" />
+                  <span className="text-[11px] whitespace-nowrap">Mobile 3D</span>
+                </button>
 
-            {/* Keyboard Shortcuts Modal Trigger */}
-            <button
-              onClick={() => setIsShortcutsModalOpen(true)}
-              className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight
-                  ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-                  : 'bg-blue-950/30 hover:bg-blue-950/50 text-blue-400 border-blue-500/30'
-              }`}
-              title="Keyboard Shortcuts (?)"
-              aria-label="View Keyboard Shortcuts"
-            >
-              <Keyboard size={14} />
-            </button>
+                {/* Keyboard Shortcuts Modal Trigger */}
+                <button
+                  onClick={() => setIsShortcutsModalOpen(true)}
+                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight
+                      ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                      : 'bg-blue-950/30 hover:bg-blue-950/50 text-blue-400 border-blue-500/30'
+                  }`}
+                  title="Keyboard Shortcuts (?)"
+                  aria-label="View Keyboard Shortcuts"
+                >
+                  <Keyboard size={14} />
+                </button>
 
-            {/* Getting Started Guide / Onboarding Trigger */}
-            <button
-              onClick={() => setIsOnboardingModalOpen(true)}
-              className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight
-                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
-                  : 'bg-amber-950/30 hover:bg-amber-950/50 text-amber-400 border-amber-500/30'
-              }`}
-              title="WebAR Creator Getting Started Guide & Onboarding"
-              aria-label="View Getting Started Guide"
-            >
-              <BookOpen size={14} />
-            </button>
+                {/* Getting Started Guide / Onboarding Trigger */}
+                <button
+                  onClick={() => setIsOnboardingModalOpen(true)}
+                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight
+                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
+                      : 'bg-amber-950/30 hover:bg-amber-950/50 text-amber-400 border-amber-500/30'
+                  }`}
+                  title="WebAR Creator Getting Started Guide & Onboarding"
+                  aria-label="View Getting Started Guide"
+                >
+                  <BookOpen size={14} />
+                </button>
 
-            {/* Tracking Mode Studio */}
-            <button 
-              onClick={() => setShowTrackingMode(true)}
-              className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight 
-                  ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200' 
-                  : 'bg-purple-950/20 hover:bg-purple-950/40 text-purple-400 border-purple-500/20'
-              }`}
-              title="AR Tracking Target & Marker Setup"
-            >
-              <QrCode size={14} />
-            </button>
+                {/* Tracking Mode Studio */}
+                <button 
+                  onClick={() => setShowTrackingMode(true)}
+                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight 
+                      ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200' 
+                      : 'bg-purple-950/20 hover:bg-purple-950/40 text-purple-400 border-purple-500/20'
+                  }`}
+                  title="AR Tracking Target & Marker Setup"
+                >
+                  <QrCode size={14} />
+                </button>
 
-            {/* Version History */}
-            <button 
-              onClick={() => setShowVersions(true)}
-              className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                t.isLight 
-                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' 
-                  : 'bg-amber-950/20 hover:bg-amber-950/40 text-amber-400 border-amber-500/20'
-              }`}
-              title="Project Version History & Snapshots"
-            >
-              <History size={14} />
-            </button>
+                {/* Version History */}
+                <button 
+                  onClick={() => setShowVersions(true)}
+                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
+                    t.isLight 
+                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' 
+                      : 'bg-amber-950/20 hover:bg-amber-950/40 text-amber-400 border-amber-500/20'
+                  }`}
+                  title="Project Version History & Snapshots"
+                >
+                  <History size={14} />
+                </button>
+              </>
+            )}
 
             {/* Global Theme Toggle */}
             <button 
@@ -446,6 +472,38 @@ export function Toolbar() {
             </button>
           </div>
 
+          {/* Mode Switch: Casual (Game) vs Normal (Pro) */}
+          {!isPreviewMode && (
+            <div className={`p-0.5 rounded-lg flex items-center gap-0.5 border shadow-inner shrink-0 ${
+              t.isLight ? 'bg-amber-50/80 border-amber-200' : 'bg-[#141418] border-[#292934]'
+            }`}>
+              <button
+                onClick={() => setEditorMode('casual')}
+                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                  editorMode === 'casual'
+                    ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow font-extrabold"
+                    : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
+                }`}
+                title="Casual Mode: Simple game-like drag & drop editor with surface snapping and clean playful gizmos"
+              >
+                <Gamepad2 size={12} />
+                <span className="text-[11px] inline">Casual</span>
+              </button>
+              <button
+                onClick={() => setEditorMode('normal')}
+                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                  editorMode === 'normal'
+                    ? "bg-blue-600 text-white shadow font-extrabold"
+                    : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
+                }`}
+                title="Normal Mode: Full standard 3D workspace with hierarchy and inspector"
+              >
+                <Sliders size={12} />
+                <span className="text-[11px] inline">Normal</span>
+              </button>
+            </div>
+          )}
+
           {/* Design / Preview Mode Switch (Permanently visible on ALL devices!) */}
           <div className={`p-0.5 rounded-lg flex items-center gap-0.5 border shadow-inner shrink-0 ${
             t.isLight ? 'bg-gray-100 border-gray-200' : 'bg-[#101012] border-[#242428]'
@@ -463,7 +521,10 @@ export function Toolbar() {
               <span className="text-[11px] inline">Editor</span>
             </button>
             <button
-              onClick={() => setPreviewMode(true)}
+              onClick={() => {
+                setPreviewMode(true);
+                window.dispatchEvent(new CustomEvent('ar-request-camera-preview'));
+              }}
               className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
                 isPreviewMode 
                   ? "bg-emerald-600 text-white shadow font-extrabold" 
@@ -513,6 +574,16 @@ export function Toolbar() {
             )}
           </button>
 
+          {/* Test in AR Button (Instant lightweight preview) */}
+          <button 
+            onClick={() => setShowTestInAR(true)}
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-neutral-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-950/20 rounded-lg text-xs font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
+            title="Generate instant lightweight preview QR code for phone AR testing"
+          >
+            <Smartphone size={13} className="text-emerald-400" />
+            <span className="text-[11px] whitespace-nowrap">Test in AR</span>
+          </button>
+
           {/* Publish Button (ALWAYS Accessible, pinned with high-visibility styling) */}
           <button 
             onClick={() => setShowPublish(true)}
@@ -527,6 +598,7 @@ export function Toolbar() {
 
       {/* Modals and Overlays */}
       {showPublish && <PublishModal onClose={() => setShowPublish(false)} />}
+      {showTestInAR && <TestInARModal onClose={() => setShowTestInAR(false)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
       {showProjects && <ProjectDashboardModal onClose={() => setShowProjects(false)} />}
       {showMarkerStudio && <MarkerManagerModal onClose={() => setShowMarkerStudio(false)} />}

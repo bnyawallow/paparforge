@@ -109,7 +109,9 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
     };
   }, [objects]);
 
-  const htmlContent = generateAFrameScene(useEditorStore.getState());
+  const htmlContent = React.useMemo(() => {
+    return generateAFrameScene(useEditorStore.getState());
+  }, [objects, settings]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(htmlContent);
@@ -449,11 +451,15 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
                           className="bg-[#1A1A22] text-white text-xs border border-white/15 rounded px-2 py-1 focus:outline-none focus:border-amber-500 font-mono"
                         >
                           <option value="head">Head Center</option>
-                          <option value="forehead">Forehead</option>
+                          <option value="forehead">Forehead / Crown</option>
                           <option value="eyes">Eyes / Glasses</option>
-                          <option value="nose">Nose Tip</option>
+                          <option value="leftEye">Left Eye Orbit</option>
+                          <option value="rightEye">Right Eye Orbit</option>
+                          <option value="nose">Nose Bridge / Tip</option>
                           <option value="mouth">Mouth / Lips</option>
-                          <option value="chin">Chin</option>
+                          <option value="chin">Chin / Jawline</option>
+                          <option value="leftEar">Left Ear (Piercing/Audio)</option>
+                          <option value="rightEar">Right Ear (Piercing/Audio)</option>
                         </select>
                       </div>
 

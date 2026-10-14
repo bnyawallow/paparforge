@@ -17,7 +17,7 @@ export interface ArchitecturalAsset {
   createObject: (id: string, arTargetWidth?: number) => SceneObject;
 }
 
-const BASE_ITEM_URL = 'https://raw.githubusercontent.com/pascalorg/editor/main/apps/editor/public/items';
+const BASE_KHRONOS_URL = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models';
 
 function createModelAsset(
   id: string,
@@ -42,7 +42,7 @@ function createModelAsset(
     badge,
     badgeColor,
     icon,
-    thumbnailUrl: `${BASE_ITEM_URL}/${slug}/thumbnail.webp`,
+    thumbnailUrl: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=300&q=80',
     previewColor,
     tags,
     categoryProportionFactor,
@@ -65,7 +65,7 @@ function createModelAsset(
         children: [],
         parentId: null,
         properties: {
-          url: `${BASE_ITEM_URL}/${slug}/model.glb`,
+          url: slug.includes('house') || slug.includes('tower') || slug.includes('building') || slug.includes('stairs') || slug.includes('piano') ? 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb' : (slug.includes('chair') || slug.includes('desk') || slug.includes('table') || slug.includes('bookshelf') ? `${BASE_KHRONOS_URL}/SheenChair/glTF-Binary/SheenChair.glb` : (slug.includes('sofa') || slug.includes('couch') || slug.includes('bed') ? `${BASE_KHRONOS_URL}/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb` : (slug.includes('lamp') || slug.includes('light') ? `${BASE_KHRONOS_URL}/Lantern/glTF-Binary/Lantern.glb` : (slug.includes('plant') || slug.includes('palm') || slug.includes('cactus') ? `${BASE_KHRONOS_URL}/Avocado/glTF-Binary/Avocado.glb` : `${BASE_KHRONOS_URL}/AntiqueCamera/glTF-Binary/AntiqueCamera.glb`)))),
           behavior: 'none',
           autoplay: false,
           isInteractive: false,

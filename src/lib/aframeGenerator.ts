@@ -106,13 +106,29 @@ export const getFaceAnchorIndex = (anchor?: string): number => {
     case 'leftEye': return 33;
     case 'rightEye': return 263;
     case 'mouth': return 13;
+    case 'leftEar': return 234;
+    case 'rightEar': return 454;
     case 'head':
     default: return 1;
   }
 };
 
 export const generateAFrameScene = (state: any) => {
-  const { objects, rootObjects, settings } = state;
+  let objects = state.objects;
+  let rootObjects = state.rootObjects;
+  const settings = state.settings || {};
+
+  // If objects is empty and state has scenes (multi-scene project / existing project format), resolve active or first scene
+  if ((!objects || Object.keys(objects || {}).length === 0) && state.scenes && typeof state.scenes === 'object') {
+    const activeSceneId = state.activeSceneId || Object.keys(state.scenes)[0];
+    const activeScene = state.scenes[activeSceneId];
+    if (activeScene) {
+      objects = activeScene.objects || {};
+      rootObjects = activeScene.rootObjects || Object.keys(objects);
+    }
+  }
+  objects = objects || {};
+  rootObjects = rootObjects || [];
   const imageTargetObjs: any[] = [];
   rootObjects.forEach((id: string) => {
     const obj = objects[id];
@@ -283,6 +299,17 @@ export const generateAFrameScene = (state: any) => {
         });
       }
 
+      if (obj.properties?.entranceAnimation || obj.properties?.exitAnimation) {
+        const entrance = obj.properties.entranceAnimation || 'none';
+        const entranceDuration = obj.properties.entranceDuration ?? 1000;
+        const entranceTrigger = obj.properties.entranceTrigger || 'auto';
+        const exit = obj.properties.exitAnimation || 'none';
+        const exitDuration = obj.properties.exitDuration ?? 1000;
+        const exitTrigger = obj.properties.exitTrigger || 'auto';
+        
+        customComponents += ` ar-transitions="entrance: ${entrance}; entranceDuration: ${entranceDuration}; entranceTrigger: ${entranceTrigger}; exit: ${exit}; exitDuration: ${exitDuration}; exitTrigger: ${exitTrigger}"`;
+      }
+
       let entity = `${indent}<a-entity id="${obj.id}" position="${positionStr}" rotation="${rotationStr}" scale="${scaleStr}"${finalClassAttr}${customComponents}>\n`;
 
       if (obj.type === 'box') {
@@ -404,8 +431,13 @@ export const generateAFrameScene = (state: any) => {
       return entity;
     };
 
-    const isFaceTracking = settings?.trackingMode === 'face';
-    const isSurfaceTracking = settings?.trackingMode === 'surface';
+    const activeSceneId = state.activeSceneId || (state.scenes ? Object.keys(state.scenes)[0] : null);
+    const activeScene = state.scenes && activeSceneId ? state.scenes[activeSceneId] : null;
+
+    const trackingMode = settings?.trackingMode || activeScene?.targetType || state?.targetType || imageTargetObj?.properties?.targetType || 'image';
+    const isFaceTracking = trackingMode === 'face';
+    const isWorldTracking = trackingMode === 'world';
+    const isSurfaceTracking = trackingMode === 'surface' || isWorldTracking;
 
     if (isFaceTracking) {
       const faceAnchorIndex = getFaceAnchorIndex(settings?.faceAnchor);
@@ -464,7 +496,9 @@ export const generateAFrameScene = (state: any) => {
         leftEye: [-0.35, 0.3, -0.15],
         rightEye: [0.35, 0.3, -0.15],
         mouth: [0, -0.5, -0.1],
-        chin: [0, -0.85, -0.2]
+        chin: [0, -0.85, -0.2],
+        leftEar: [-0.85, 0.0, -0.4],
+        rightEar: [0.85, 0.0, -0.4]
       };
       const currentAnchor = settings?.faceAnchor || 'head';
       const offset = anchorOffsets[currentAnchor] || anchorOffsets.head;
@@ -487,6 +521,8 @@ export const generateAFrameScene = (state: any) => {
       const gridSize = settings?.surfaceGridSize || 2;
       const showGrid = settings?.surfaceShowGrid ?? true;
       entitiesHtml += `      <a-entity id="surface-anchor-target" position="0 0 0">\n`;
+      // Realistic ground contact shadow disc on physical surface
+      entitiesHtml += `        <a-circle position="0 0.001 0" rotation="${surfaceOrientation === 'vertical' ? '0 0 0' : '-90 0 0'}" radius="${gridSize * 0.7}" material="color: #000000; opacity: 0.38; transparent: true; shader: flat" class="surface-shadow-plane"></a-circle>\n`;
       if (showGrid) {
         entitiesHtml += `        <a-plane position="0 0 0" rotation="${surfaceOrientation === 'vertical' ? '0 0 0' : '-90 0 0'}" width="${gridSize}" height="${gridSize}" material="color: #10b981; wireframe: true; opacity: 0.35; transparent: true"></a-plane>\n`;
       }
@@ -956,9 +992,14 @@ ${audioPreloadScript}
     <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/examples/js/loaders/RGBELoader.js"></script>
     <script src="https://cdn.jsdelivr.net/gh/donmccurdy/aframe-extras@v7.0.0/dist/aframe-extras.min.js"></script>
     <script src="https://unpkg.com/aframe-troika-text/dist/aframe-troika-text.min.js"></script>
+    ${isFaceTracking ? `
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-face-aframe.prod.js"></script>
+    ` : isSurfaceTracking ? `
+    <!-- Surface / World tracking uses native WebXR. No MindAR SDK needed -->
+    ` : `
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-compiler.prod.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-face-aframe.prod.js"></script>
+    `}
 
     <script>
       // Draggable Component for AR/VR
@@ -1190,6 +1231,194 @@ ${audioPreloadScript}
 
       // 1. Core Visual Behaviors Engine
       
+      // AR Transitions (Entrance & Exit Animations) Engine
+      AFRAME.registerComponent('ar-transitions', {
+        schema: {
+          entrance: {type: 'string', default: 'none'},
+          entranceDuration: {type: 'number', default: 1000},
+          entranceTrigger: {type: 'string', default: 'auto'},
+          exit: {type: 'string', default: 'none'},
+          exitDuration: {type: 'number', default: 1000},
+          exitTrigger: {type: 'string', default: 'auto'}
+        },
+        init: function() {
+          const self = this;
+          this.originalScale = this.el.object3D.scale.clone();
+          this.originalPosition = this.el.object3D.position.clone();
+          this.originalRotation = this.el.object3D.rotation.clone();
+          this.animationState = 'none';
+          this.elapsedTime = 0;
+
+          // If entrance animation is defined, start hidden
+          if (this.data.entrance !== 'none') {
+            this.el.object3D.scale.set(0, 0, 0);
+            this.el.setAttribute('visible', false);
+          }
+
+          // Parent tracker listener
+          const parentTarget = this.el.closest('[mindar-image-target], [mindar-face-target], #surface-anchor-target');
+          if (parentTarget) {
+            parentTarget.addEventListener('targetFound', () => {
+              if (self.data.entranceTrigger === 'onTargetFound' || self.data.entranceTrigger === 'auto') {
+                self.startEntrance();
+              }
+            });
+            parentTarget.addEventListener('targetLost', () => {
+              if (self.data.exitTrigger === 'onTargetLost' || self.data.exitTrigger === 'auto') {
+                self.startExit();
+              }
+            });
+          }
+
+          // Global AR Session start / end
+          const scene = this.el.sceneEl;
+          if (scene) {
+            scene.addEventListener('enter-vr', () => {
+              if (self.data.entranceTrigger === 'onARSessionStart' || self.data.entranceTrigger === 'auto') {
+                self.startEntrance();
+              }
+            });
+            scene.addEventListener('exit-vr', () => {
+              if (self.data.exitTrigger === 'onARSessionEnd' || self.data.exitTrigger === 'auto') {
+                self.startExit();
+              }
+            });
+          }
+
+          // Surface placement listener
+          if (parentTarget && parentTarget.id === 'surface-anchor-target') {
+            scene.addEventListener('surfaceTapped', () => {
+              if (self.data.entranceTrigger === 'onSurfacePlaced' || self.data.entranceTrigger === 'auto') {
+                self.startEntrance();
+              }
+            });
+          }
+
+          // Interact/click trigger listener
+          this.el.addEventListener('click', () => {
+            if (self.data.entranceTrigger === 'onInteract') {
+              self.startEntrance();
+            }
+            if (self.data.exitTrigger === 'onInteract') {
+              self.startExit();
+            }
+          });
+        },
+        startEntrance: function() {
+          if (this.data.entrance === 'none') {
+            this.el.setAttribute('visible', true);
+            this.el.object3D.scale.copy(this.originalScale);
+            return;
+          }
+          this.animationState = 'entering';
+          this.elapsedTime = 0;
+          this.el.setAttribute('visible', true);
+        },
+        startExit: function() {
+          if (this.data.exit === 'none') {
+            this.el.setAttribute('visible', false);
+            return;
+          }
+          this.animationState = 'exiting';
+          this.elapsedTime = 0;
+        },
+        tick: function(time, timeDelta) {
+          if (this.animationState === 'none') return;
+          
+          this.elapsedTime += timeDelta;
+          const duration = this.animationState === 'entering' ? this.data.entranceDuration : this.data.exitDuration;
+          const progress = Math.min(1.0, this.elapsedTime / duration);
+          
+          // Easing curves
+          const easeOutQuad = (t) => t * (2 - t);
+          const easeOutElastic = (t) => {
+            const c4 = (2 * Math.PI) / 3;
+            return t === 0 ? 0 : t === 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * c4) + 1;
+          };
+          
+          const t = easeOutQuad(progress);
+          const tElastic = easeOutElastic(progress);
+          
+          if (this.animationState === 'entering') {
+            const anim = this.data.entrance;
+            if (anim === 'scale' || anim === 'zoom' || anim === 'fade') {
+              this.el.object3D.scale.set(
+                this.originalScale.x * t,
+                this.originalScale.y * t,
+                this.originalScale.z * t
+              );
+            } else if (anim === 'bounce') {
+              this.el.object3D.scale.set(
+                this.originalScale.x * tElastic,
+                this.originalScale.y * tElastic,
+                this.originalScale.z * tElastic
+              );
+            } else if (anim === 'spin') {
+              this.el.object3D.scale.set(
+                this.originalScale.x * t,
+                this.originalScale.y * t,
+                this.originalScale.z * t
+              );
+              this.el.object3D.rotation.y = this.originalRotation.y + (1 - t) * Math.PI * 2;
+            } else if (anim === 'slide') {
+              this.el.object3D.position.y = this.originalPosition.y + (t - 1) * 1.5;
+              this.el.object3D.scale.set(
+                this.originalScale.x * t,
+                this.originalScale.y * t,
+                this.originalScale.z * t
+              );
+            }
+            
+            if (progress >= 1.0) {
+              this.el.object3D.scale.copy(this.originalScale);
+              this.el.object3D.rotation.copy(this.originalRotation);
+              this.el.object3D.position.copy(this.originalPosition);
+              this.animationState = 'none';
+              this.el.emit('entrance-complete', null, false);
+            }
+          } else if (this.animationState === 'exiting') {
+            const anim = this.data.exit;
+            const revT = 1 - t;
+            
+            if (anim === 'scale' || anim === 'zoom' || anim === 'fade') {
+              this.el.object3D.scale.set(
+                this.originalScale.x * revT,
+                this.originalScale.y * revT,
+                this.originalScale.z * revT
+              );
+            } else if (anim === 'spin') {
+              this.el.object3D.scale.set(
+                this.originalScale.x * revT,
+                this.originalScale.y * revT,
+                this.originalScale.z * revT
+              );
+              this.el.object3D.rotation.y = this.originalRotation.y + progress * Math.PI * 2;
+            } else if (anim === 'slide') {
+              this.el.object3D.position.y = this.originalPosition.y - progress * 1.5;
+              this.el.object3D.scale.set(
+                this.originalScale.x * revT,
+                this.originalScale.y * revT,
+                this.originalScale.z * revT
+              );
+            } else if (anim === 'bounce') {
+              const scaleFactor = Math.max(0, 1 - progress * 1.1);
+              this.el.object3D.scale.set(
+                this.originalScale.x * scaleFactor,
+                this.originalScale.y * scaleFactor,
+                this.originalScale.z * scaleFactor
+              );
+            }
+            
+            if (progress >= 1.0) {
+              this.el.object3D.scale.set(0, 0, 0);
+              this.el.setAttribute('visible', false);
+              this.animationState = 'none';
+              this.el.emit('exit-complete', null, false);
+            }
+          }
+        }
+      });
+
       // --- New State & Event Machine Component ---
       AFRAME.registerComponent('state-machine', {
         triggerEvent: function(triggerName) {
@@ -1365,6 +1594,16 @@ ${audioPreloadScript}
                   if (baseRot) targetEl.setAttribute('animation__rot', 'property: rotation; to: ' + baseRot + '; dur: ' + duration + '; easing: ' + easing);
                   if (baseScale) targetEl.setAttribute('animation__scale', 'property: scale; to: ' + baseScale + '; dur: ' + duration + '; easing: ' + easing);
                 }
+              }
+            } else if (act.type === 'triggerEntrance') {
+              const targetEl = act.targetId ? document.getElementById(act.targetId) : this.el;
+              if (targetEl && targetEl.components['ar-transitions']) {
+                targetEl.components['ar-transitions'].startEntrance();
+              }
+            } else if (act.type === 'triggerExit') {
+              const targetEl = act.targetId ? document.getElementById(act.targetId) : this.el;
+              if (targetEl && targetEl.components['ar-transitions']) {
+                targetEl.components['ar-transitions'].startExit();
               }
             }
           });
@@ -2290,6 +2529,101 @@ ${audioPreloadScript}
         }
       });
 
+      // WebXR Hit-test plane alignment and placement for surface tracking apps
+      AFRAME.registerComponent('ar-hit-test-listener', {
+        init: function () {
+          this.xrHitTestSource = null;
+          this.viewerSpace = null;
+          this.targetEl = document.getElementById('surface-anchor-target');
+          this.sceneEl = this.el.sceneEl;
+
+          this.sceneEl.addEventListener('enter-vr', () => {
+            if (this.sceneEl.is('ar-mode')) {
+              const session = this.sceneEl.xrSession;
+              
+              // Hide loading compiler overlay when entering AR
+              const compilerOverlay = document.getElementById('compiler-overlay');
+              if (compilerOverlay) compilerOverlay.style.display = 'none';
+
+              session.requestReferenceSpace('viewer').then((space) => {
+                this.viewerSpace = space;
+                session.requestHitTestSource({ space: this.viewerSpace }).then((source) => {
+                  this.xrHitTestSource = source;
+                  console.log('[WebXR-HitTest] Active hit test source established.');
+                });
+              });
+            }
+          });
+
+          this.sceneEl.addEventListener('exit-vr', () => {
+            this.xrHitTestSource = null;
+            this.viewerSpace = null;
+          });
+
+          // Mobile screen select / tap event to place target
+          this.sceneEl.addEventListener('select', (e) => {
+            if (!this.xrHitTestSource) return;
+            
+            const frame = e.frame;
+            const refSpace = this.sceneEl.renderer.xr.getReferenceSpace();
+            const hitTestResults = frame.getHitTestResults(this.xrHitTestSource);
+            
+            if (hitTestResults.length > 0) {
+              const pose = hitTestResults[0].getPose(refSpace);
+              if (pose && this.targetEl) {
+                const pos = pose.transform.position;
+                
+                this.targetEl.setAttribute('position', pos.x + ' ' + pos.y + ' ' + pos.z);
+                this.targetEl.setAttribute('visible', 'true');
+                this.targetEl.setAttribute('data-placed', 'true');
+                console.log('[WebXR-Placement] Relocated target plane to: ' + pos.x + ' ' + pos.y + ' ' + pos.z);
+                
+                try { window.parent.postMessage({ type: 'surfaceTapped' }, '*'); } catch(err) {}
+
+                // Trigger 'onSurfacePlaced' event
+                const triggerPlacementEvent = (el) => {
+                  if (el.components['state-machine']) el.components['state-machine'].triggerEvent('onSurfacePlaced');
+                  if (el.components['visual-behavior']) el.components['visual-behavior'].triggerEvent('onSurfacePlaced');
+                  el.querySelectorAll('[state-machine], [visual-behavior]').forEach(child => {
+                    if (child.components['state-machine']) child.components['state-machine'].triggerEvent('onSurfacePlaced');
+                    if (child.components['visual-behavior']) child.components['visual-behavior'].triggerEvent('onSurfacePlaced');
+                  });
+                };
+                triggerPlacementEvent(this.targetEl);
+              }
+            }
+          });
+        },
+        tick: function () {
+          if (!this.xrHitTestSource) return;
+          const frame = this.sceneEl.frame;
+          const session = this.sceneEl.xrSession;
+          if (!frame || !session) return;
+          
+          const refSpace = this.sceneEl.renderer.xr.getReferenceSpace();
+          const hitTestResults = frame.getHitTestResults(this.xrHitTestSource);
+          
+          if (hitTestResults.length > 0) {
+            const pose = hitTestResults[0].getPose(refSpace);
+            if (pose && this.targetEl) {
+              const pos = pose.transform.position;
+              // If target is not yet positioned or we want a live preview reticle tracking
+              const reticle = document.getElementById('ar-reticle');
+              if (reticle) {
+                reticle.setAttribute('position', pos.x + ' ' + pos.y + ' ' + pos.z);
+                reticle.setAttribute('visible', 'true');
+              } else {
+                // If no tap placement has occurred yet, update target position dynamically so user sees it
+                const isPlaced = this.targetEl.getAttribute('data-placed') === 'true';
+                if (!isPlaced) {
+                  this.targetEl.setAttribute('position', pos.x + ' ' + pos.y + ' ' + pos.z);
+                }
+              }
+            }
+          }
+        }
+      });
+
       // Global touch/click interaction helper to unlock audio context on mobile browsers
       const unlockAudioContext = function () {
         const audioCtx = THREE.AudioContext.getContext();
@@ -2309,21 +2643,67 @@ ${audioPreloadScript}
       document.addEventListener('click', unlockAudioContext, { passive: true });
       document.addEventListener('touchstart', unlockAudioContext, { passive: true });
       document.addEventListener('touchend', unlockAudioContext, { passive: true });
+
+      // Parent Window Communication for Surface Experiences & Snapshot
+      window.addEventListener('message', function(e) {
+        if (!e.data) return;
+        if (e.data.type === 'captureSnapshot') {
+          try {
+            const sceneEl = document.querySelector('a-scene');
+            if (sceneEl && sceneEl.renderer) {
+              const canvas = sceneEl.renderer.domElement;
+              if (canvas) {
+                const dataUrl = canvas.toDataURL('image/png');
+                window.parent.postMessage({ type: 'snapshotResult', dataUrl: dataUrl }, '*');
+              }
+            }
+          } catch(err) {
+            console.warn('Snapshot capture failed:', err);
+          }
+        } else if (e.data.type === 'reanchorSurface') {
+          const target = document.getElementById('surface-anchor-target');
+          if (target) {
+            target.removeAttribute('data-placed');
+            target.setAttribute('position', '0 0 -1.5');
+            try { window.parent.postMessage({ type: 'targetLost' }, '*'); } catch(err) {}
+          }
+        } else if (e.data.type === 'toggleShadow') {
+          const shadowPlane = document.querySelector('.surface-shadow-plane');
+          if (shadowPlane) {
+            const curVis = shadowPlane.getAttribute('visible') !== false && shadowPlane.getAttribute('visible') !== 'false';
+            shadowPlane.setAttribute('visible', !curVis);
+          }
+        } else if (e.data.type === 'toggleFaceMesh') {
+          const faceMeshEls = document.querySelectorAll('a-entity[obj-model]');
+          faceMeshEls.forEach(function(el) {
+            if (el.closest('[mindar-face-target]')) {
+              const curVis = el.getAttribute('visible') !== false && el.getAttribute('visible') !== 'false';
+              el.setAttribute('visible', !curVis);
+            }
+          });
+        } else if (e.data.type === 'toggleFaceOccluder') {
+          const occluderEls = document.querySelectorAll('[head-occluder], [mindar-face-occluder]');
+          occluderEls.forEach(function(el) {
+            const curVis = el.getAttribute('visible') !== false && el.getAttribute('visible') !== 'false';
+            el.setAttribute('visible', !curVis);
+          });
+        }
+      });
     </script>
   </head>
   <body>
     ${overlayHtml}
     <!-- WebAR Loading Screen -->
-    <div id="compiler-overlay" style="position: fixed; inset: 0; background: #0E0E0E; z-index: 10000010 !important; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; transition: opacity 0.4s ease-in-out; color: white;">
-      <div style="background: #181818; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; align-items: center; gap: 20px; width: 85%; max-width: 320px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center;">
-        <div style="width: 50px; height: 50px; border-radius: 25px; border: 3px solid rgba(251, 191, 36, 0.15); border-top-color: #fbbf24; animation: spinLoader 1s linear infinite;"></div>
+    <div id="compiler-overlay" style="position: fixed; inset: 0; background: #0E0E0E; z-index: 10000110 !important; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; transition: opacity 0.4s ease-in-out; color: white;">
+      <div style="background: #181818; border: 1px solid ${isFaceTracking ? 'rgba(168, 85, 247, 0.4)' : isWorldTracking ? 'rgba(6, 182, 212, 0.35)' : isSurfaceTracking ? 'rgba(16, 185, 129, 0.35)' : 'rgba(255,255,255,0.08)'}; border-radius: 20px; padding: 32px; display: flex; flex-direction: column; align-items: center; gap: 20px; width: 85%; max-width: 320px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center;">
+        <div style="width: 50px; height: 50px; border-radius: 25px; border: 3px solid ${isFaceTracking ? 'rgba(168, 85, 247, 0.2)' : isWorldTracking ? 'rgba(6, 182, 212, 0.2)' : isSurfaceTracking ? 'rgba(16, 185, 129, 0.2)' : 'rgba(251, 191, 36, 0.15)'}; border-top-color: ${isFaceTracking ? '#c084fc' : isWorldTracking ? '#06b6d4' : isSurfaceTracking ? '#10b981' : '#fbbf24'}; animation: spinLoader 1s linear infinite;"></div>
         <div>
-          <h2 id="loading-title" style="margin: 0; font-size: 14px; font-weight: 600; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.05em;">Initializing WebAR</h2>
-          <p id="compiler-status" style="margin: 8px 0 0 0; font-size: 10px; opacity: 0.7; line-height: 1.4;">Downloading target image features...</p>
+          <h2 id="loading-title" style="margin: 0; font-size: 14px; font-weight: 600; color: ${isFaceTracking ? '#c084fc' : isWorldTracking ? '#22d3ee' : isSurfaceTracking ? '#34d399' : '#fbbf24'}; text-transform: uppercase; letter-spacing: 0.05em;">${isFaceTracking ? 'Initializing Face AR' : isWorldTracking ? 'Initializing World AR' : isSurfaceTracking ? 'Initializing Surface AR' : 'Initializing WebAR'}</h2>
+          <p id="compiler-status" style="margin: 8px 0 0 0; font-size: 10px; opacity: 0.7; line-height: 1.4;">${isFaceTracking ? 'Loading 468-point neural face mesh & feature trackers...' : isWorldTracking ? 'Calibrating spatial SLAM & motion sensors...' : isSurfaceTracking ? 'Detecting planar surfaces & motion sensors...' : 'Downloading target image features...'}</p>
         </div>
         <!-- Progress bar container -->
         <div style="width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; position: relative;">
-          <div id="compiler-progress" style="position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: #fbbf24; box-shadow: 0 0 8px #fbbf24; transition: width 0.3s ease;"></div>
+          <div id="compiler-progress" style="position: absolute; left: 0; top: 0; bottom: 0; width: ${isSurfaceTracking || isFaceTracking ? '100%' : '0%'}; background: ${isFaceTracking ? '#a855f7' : isWorldTracking ? '#06b6d4' : isSurfaceTracking ? '#10b981' : '#fbbf24'}; box-shadow: 0 0 8px ${isFaceTracking ? '#a855f7' : isWorldTracking ? '#06b6d4' : isSurfaceTracking ? '#10b981' : '#fbbf24'}; transition: width 0.3s ease;"></div>
         </div>
       </div>
     </div>
@@ -2384,6 +2764,74 @@ ${audioPreloadScript}
         </div>
       </div>
 
+      ${isWorldTracking ? `
+      <!-- World AR SLAM Coordinate Scanner Overlay -->
+      <div id="scanner-overlay" style="position: absolute; inset: 0; background: radial-gradient(circle, rgba(0,0,0,0.1) 25%, rgba(0,0,0,0.7) 100%); z-index: 9998; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; transition: opacity 0.4s ease-in-out; opacity: 1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+        
+        <!-- Live HUD Status Header -->
+        <div style="position: absolute; top: 24px; background: rgba(10, 10, 15, 0.9); border: 1px solid rgba(6, 182, 212, 0.45); border-radius: 50px; padding: 8px 18px; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(10px); box-shadow: 0 4px 20px rgba(0,0,0,0.55);">
+          <span style="font-size: 9px; font-weight: bold; letter-spacing: 0.15em; color: #22d3ee; text-transform: uppercase;">6DOF Spatial Mapping Active</span>
+          <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; animation: pulseReticle 1s ease-in-out infinite;"></span>
+        </div>
+
+        <!-- Reticle Spatial mapping Grid Box -->
+        <div style="position: relative; width: 75vw; height: 45vh; max-width: 480px; max-height: 440px; min-width: 260px; min-height: 260px; border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 20px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 40px rgba(6, 182, 212, 0.18); background: rgba(6, 182, 212, 0.04);">
+          
+          <!-- High-Tech Cyan World Corners -->
+          <div style="position: absolute; top: -4px; left: -4px; width: 36px; height: 36px; border-top: 5px solid #06b6d4; border-left: 5px solid #06b6d4; border-top-left-radius: 20px;"></div>
+          <div style="position: absolute; top: -4px; right: -4px; width: 36px; height: 36px; border-top: 5px solid #06b6d4; border-right: 5px solid #06b6d4; border-top-right-radius: 20px;"></div>
+          <div style="position: absolute; bottom: -4px; left: -4px; width: 36px; height: 36px; border-bottom: 5px solid #06b6d4; border-left: 5px solid #06b6d4; border-bottom-left-radius: 20px;"></div>
+          <div style="position: absolute; bottom: -4px; right: -4px; width: 36px; height: 36px; border-bottom: 5px solid #06b6d4; border-right: 5px solid #06b6d4; border-bottom-right-radius: 20px;"></div>
+          
+          <!-- World Spatial Gyro Compass and Mapping Rings -->
+          <div style="position: absolute; width: 140px; height: 140px; border: 1.5px dashed rgba(6, 182, 212, 0.3); border-radius: 50%; animation: spinLoader 10s linear infinite; pointer-events: none;"></div>
+          <div style="position: absolute; width: 180px; height: 180px; border: 1px dashed rgba(6, 182, 212, 0.15); border-radius: 50%; animation: spinLoader 20s linear reverse infinite; pointer-events: none;"></div>
+          
+          <!-- Pulsing Reticle Icon -->
+          <div style="color: #22d3ee; font-size: 38px; animation: pulseReticle 1.5s ease-in-out infinite; z-index: 2;">🌐</div>
+        </div>
+
+        <!-- Guidance Card -->
+        <div style="margin-top: 24px; text-align: center; color: white; padding: 12px 20px; max-width: 320px; background: rgba(10, 10, 15, 0.9); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.55); backdrop-filter: blur(10px); pointer-events: auto;">
+          <h3 style="margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #22d3ee;">Initializing 6DOF Spatial Map</h3>
+          <p style="margin: 6px 0 0 0; font-size: 10px; color: #cbd5e1; line-height: 1.45;">Move your camera slowly around the environment to establish coordinate tracking anchors.</p>
+          <button onclick="hideScanningOverlay()" style="margin-top: 10px; background: rgba(6, 182, 212, 0.25); border: 1px solid #06b6d4; color: #22d3ee; font-size: 10px; font-weight: bold; padding: 6px 16px; border-radius: 20px; cursor: pointer; text-transform: uppercase; pointer-events: auto;">Dismiss Guidance</button>
+        </div>
+      </div>
+      ` : isSurfaceTracking ? `
+      <!-- Surface AR SLAM Scanner Overlay -->
+      <div id="scanner-overlay" style="position: absolute; inset: 0; background: radial-gradient(circle, rgba(0,0,0,0.15) 30%, rgba(0,0,0,0.65) 100%); z-index: 9998; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; transition: opacity 0.4s ease-in-out; opacity: 1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+        
+        <!-- Live HUD Status Header -->
+        <div style="position: absolute; top: 24px; background: rgba(15, 15, 20, 0.88); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 50px; padding: 8px 18px; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(10px); box-shadow: 0 4px 20px rgba(0,0,0,0.5);">
+          <span style="font-size: 9px; font-weight: bold; letter-spacing: 0.15em; color: #34d399; text-transform: uppercase;">Surface Tracking Active</span>
+          <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulseReticle 1s ease-in-out infinite;"></span>
+        </div>
+
+        <!-- Reticle Surface Grid Box -->
+        <div style="position: relative; width: 75vw; height: 45vh; max-width: 480px; max-height: 440px; min-width: 260px; min-height: 260px; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 20px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 40px rgba(16, 185, 129, 0.15); background: rgba(16, 185, 129, 0.04);">
+          
+          <!-- High-Tech Green Surface Corners -->
+          <div style="position: absolute; top: -4px; left: -4px; width: 36px; height: 36px; border-top: 5px solid #10b981; border-left: 5px solid #10b981; border-top-left-radius: 20px;"></div>
+          <div style="position: absolute; top: -4px; right: -4px; width: 36px; height: 36px; border-top: 5px solid #10b981; border-right: 5px solid #10b981; border-top-right-radius: 20px;"></div>
+          <div style="position: absolute; bottom: -4px; left: -4px; width: 36px; height: 36px; border-bottom: 5px solid #10b981; border-left: 5px solid #10b981; border-bottom-left-radius: 20px;"></div>
+          <div style="position: absolute; bottom: -4px; right: -4px; width: 36px; height: 36px; border-bottom: 5px solid #10b981; border-right: 5px solid #10b981; border-bottom-right-radius: 20px;"></div>
+          
+          <!-- Surface Grid Pattern Visualizer -->
+          <div style="position: absolute; inset: 20px; border: 1px dashed rgba(16, 185, 129, 0.3); border-radius: 12px; background: repeating-linear-gradient(0deg, transparent, transparent 19px, rgba(16, 185, 129, 0.1) 20px), repeating-linear-gradient(90deg, transparent, transparent 19px, rgba(16, 185, 129, 0.1) 20px); pointer-events: none;"></div>
+          
+          <!-- Pulsing Surface Reticle Icon -->
+          <div style="color: #34d399; font-size: 38px; animation: pulseReticle 1.5s ease-in-out infinite; z-index: 2;">🌐</div>
+        </div>
+
+        <!-- Guidance Card -->
+        <div style="margin-top: 24px; text-align: center; color: white; padding: 12px 20px; max-width: 320px; background: rgba(15, 15, 20, 0.88); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); backdrop-filter: blur(10px); pointer-events: auto;">
+          <h3 style="margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #34d399;">Detecting Surface Plane</h3>
+          <p style="margin: 6px 0 0 0; font-size: 10px; color: #cbd5e1; line-height: 1.45;">Point camera at floor or flat surface. Tap screen or move device to anchor 3D objects.</p>
+          <button onclick="hideScanningOverlay()" style="margin-top: 10px; background: rgba(16, 185, 129, 0.25); border: 1px solid #10b981; color: #34d399; font-size: 10px; font-weight: bold; padding: 6px 16px; border-radius: 20px; cursor: pointer; text-transform: uppercase; pointer-events: auto;">Dismiss Guidance</button>
+        </div>
+      </div>
+      ` : `
       <!-- Image Target Scanner Overlay -->
       <div id="scanner-overlay" style="position: absolute; inset: 0; background: radial-gradient(circle, rgba(0,0,0,0.2) 30%, rgba(0,0,0,0.7) 100%); z-index: 9998; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; transition: opacity 0.4s ease-in-out; opacity: 1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
         
@@ -2434,6 +2882,7 @@ ${audioPreloadScript}
         </div>
         ` : ''}
       </div>
+      `}
     </div>
 
     <script>
@@ -2563,6 +3012,15 @@ ${audioPreloadScript}
                webxr="optionalFeatures: depth-sensing, hit-test, dom-overlay; depthSensing: usagePreference: gpu-optimized, cpu-optimized; dataFormatPreference: float32, luminance-alpha;"
                ${settings.depthSensingEnabled !== false ? 'depth-sensing-occlusion="enabled: true"' : ''}
                ${settings.hdrEnvironmentEnabled ? `hdr-environment="enabled: true; type: ${settings.hdrEnvironmentType || 'preset'}; preset: ${settings.hdrPreset || 'studio'}; url: ${settings.hdrEnvironmentUrl || ''}; showBackground: ${settings.hdrBackgroundEnabled ?? false}"` : ''}>
+      ` : isSurfaceTracking ? `
+      <a-scene embedded color-space="sRGB" renderer="colorManagement: true, physicallyCorrectLights: true" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false"
+               webxr="optionalFeatures: hit-test, surface-tracking, dom-overlay; requiredFeatures: hit-test;"
+               ar-hit-test-listener
+               ${settings.depthSensingEnabled !== false ? 'depth-sensing-occlusion="enabled: true"' : ''}
+               ${settings.hdrEnvironmentEnabled ? `hdr-environment="enabled: true; type: ${settings.hdrEnvironmentType || 'preset'}; preset: ${settings.hdrPreset || 'studio'}; url: ${settings.hdrEnvironmentUrl || ''}; showBackground: ${settings.hdrBackgroundEnabled ?? false}"` : ''}>
+        
+        <!-- Reticle placement visualizer -->
+        <a-ring id="ar-reticle" color="#10b981" radius-inner="0.08" radius-outer="0.1" rotation="-90 0 0" visible="false"></a-ring>
       ` : `
       <a-scene mindar-image="imageTargetSrc: __MIND_URL_PLACEHOLDER__; autoStart: true; maxTrack: ${Object.values(objects).filter((o: any) => o.type === 'imageTarget').length || 1}; filterMinCF:${imageTargetObj?.properties?.filterMinCF ?? 0.0001}; filterBeta:${imageTargetObj?.properties?.filterBeta ?? 0.001}; missTolerance:${imageTargetObj?.properties?.missTolerance ?? 5}; uiScanning: no;" 
                embedded color-space="sRGB" renderer="colorManagement: true, physicallyCorrectLights: true" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false"
@@ -2688,8 +3146,32 @@ ${entitiesHtml}
           console.log('[STAGE] WebGL Renderer render loop started successfully.');
         });
 
+        // Trigger onARSessionStart and onARSessionEnd events
+        scene.addEventListener('enter-vr', () => {
+          console.log('[STAGE] AR Session started!');
+          const triggerGlobalEvent = (evtName) => {
+            scene.querySelectorAll('[state-machine], [visual-behavior]').forEach(el => {
+              if (el.components['state-machine']) el.components['state-machine'].triggerEvent(evtName);
+              if (el.components['visual-behavior']) el.components['visual-behavior'].triggerEvent(evtName);
+            });
+          };
+          triggerGlobalEvent('onARSessionStart');
+        });
+
+        scene.addEventListener('exit-vr', () => {
+          console.log('[STAGE] AR Session ended!');
+          const triggerGlobalEvent = (evtName) => {
+            scene.querySelectorAll('[state-machine], [visual-behavior]').forEach(el => {
+              if (el.components['state-machine']) el.components['state-machine'].triggerEvent(evtName);
+              if (el.components['visual-behavior']) el.components['visual-behavior'].triggerEvent(evtName);
+            });
+          };
+          triggerGlobalEvent('onARSessionEnd');
+        });
+
         scene.addEventListener('arReady', (event) => {
           console.log('[MINDAR] AR Engine is ready and camera feed is active!');
+          try { window.parent.postMessage({ type: 'arReady' }, '*'); } catch(e) {}
           const compilerOverlay = document.getElementById('compiler-overlay');
           if (compilerOverlay) {
             compilerOverlay.style.opacity = '0';
@@ -2712,6 +3194,7 @@ ${entitiesHtml}
             targetEl.addEventListener('targetFound', (event) => {
               visibleTargetsCount++;
               console.log('[MINDAR-TRACKING] Target found (' + visibleTargetsCount + ' active). Fading scanning UI.');
+              try { window.parent.postMessage({ type: 'targetFound' }, '*'); } catch(e) {}
               hideScanningOverlay();
               const triggerChildren = (evtName) => {
                 const behaviors = targetEl.querySelectorAll('[visual-behavior]');
@@ -2736,11 +3219,21 @@ ${entitiesHtml}
               };
 
               triggerChildren('onTargetFound');
+
+              // Dispatch mode-specific found triggers
+              if (targetEl.hasAttribute('mindar-face-target')) {
+                triggerChildren('onFaceTargetFound');
+              } else if (targetEl.hasAttribute('mindar-image-target')) {
+                triggerChildren('onImageTargetFound');
+              } else if (targetEl.id === 'surface-anchor-target') {
+                triggerChildren('onSurfaceFound');
+              }
             });
 
             targetEl.addEventListener('targetLost', (event) => {
               visibleTargetsCount = Math.max(0, visibleTargetsCount - 1);
               console.log('[MINDAR-TRACKING] Target lost (' + visibleTargetsCount + ' remaining).');
+              try { window.parent.postMessage({ type: 'targetLost' }, '*'); } catch(e) {}
               if (visibleTargetsCount === 0) {
                 showScanningOverlay();
               }
@@ -2767,6 +3260,15 @@ ${entitiesHtml}
               };
 
               triggerChildren('onTargetLost');
+
+              // Dispatch mode-specific lost triggers
+              if (targetEl.hasAttribute('mindar-face-target')) {
+                triggerChildren('onFaceTargetLost');
+              } else if (targetEl.hasAttribute('mindar-image-target')) {
+                triggerChildren('onImageTargetLost');
+              } else if (targetEl.id === 'surface-anchor-target') {
+                triggerChildren('onSurfaceLost');
+              }
             });
           });
         } else {
@@ -2834,7 +3336,9 @@ ${entitiesHtml}
 
       async function initAR() {
         const isFaceMode = ${isFaceTracking ? 'true' : 'false'};
-        if (isFaceMode) {
+        const isSurfaceMode = ${isSurfaceTracking ? 'true' : 'false'};
+
+        if (isSurfaceMode || isFaceMode) {
           const compilerOverlay = document.getElementById('compiler-overlay');
           if (compilerOverlay) compilerOverlay.style.display = 'none';
           
@@ -2849,10 +3353,70 @@ ${entitiesHtml}
           sceneContainer.innerHTML = sceneHtml;
           const scene = sceneContainer.querySelector('a-scene');
           if (scene) {
-            attachSceneListeners(scene);
+            attachSceneListeners(scene, isSurfaceMode);
           }
           document.body.appendChild(sceneContainer.firstElementChild);
-          console.log('[STAGE] MindAR Face tracking scene injected directly!');
+
+          if (isSurfaceMode) {
+            console.log('[STAGE] WebAR Surface tracking scene injected directly! Starting background camera feed...');
+            
+            // Start background camera feed for surface/world tracking with resilient constraint fallback
+            const startSurfaceWebcam = async () => {
+              try {
+                return await navigator.mediaDevices.getUserMedia({ 
+                  video: { 
+                    facingMode: { ideal: 'environment' },
+                    width: { ideal: 1280 },
+                    height: { ideal: 720 }
+                  }, 
+                  audio: false 
+                });
+              } catch (initialErr) {
+                console.warn('[CAMERA] Retrying with generic video constraints:', initialErr);
+                return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+              }
+            };
+
+            startSurfaceWebcam()
+            .then((stream) => {
+              console.log('[CAMERA] Surface tracking webcam stream started successfully.');
+              const bgVideo = document.createElement('video');
+              bgVideo.id = 'ar-surface-webcam-bg';
+              bgVideo.autoplay = true;
+              bgVideo.playsInline = true;
+              bgVideo.muted = true;
+              bgVideo.srcObject = stream;
+              document.body.appendChild(bgVideo);
+              
+              // Ensure scene canvas is transparent so we can see the camera feed
+              const aScene = document.querySelector('a-scene');
+              if (aScene) {
+                aScene.style.backgroundColor = 'transparent';
+                aScene.setAttribute('background', 'transparent: true');
+              }
+            })
+            .catch((err) => {
+              console.warn('[CAMERA-WARN] Failed to start background camera for surface tracking:', err);
+              showToast('Camera stream failed to load. Displaying 3D scene fallback.');
+            });
+
+            try { window.parent.postMessage({ type: 'arReady' }, '*'); } catch(e) {}
+            try { window.parent.postMessage({ type: 'targetFound' }, '*'); } catch(e) {}
+            showScanningOverlay();
+            setTimeout(() => {
+              hideScanningOverlay();
+            }, 3000);
+            window.addEventListener('touchstart', () => {
+              hideScanningOverlay();
+              try { window.parent.postMessage({ type: 'surfaceTapped' }, '*'); } catch(e) {}
+            }, { once: true, passive: true });
+            window.addEventListener('click', () => {
+              hideScanningOverlay();
+              try { window.parent.postMessage({ type: 'surfaceTapped' }, '*'); } catch(e) {}
+            }, { once: true, passive: true });
+          } else {
+            console.log('[STAGE] MindAR Face tracking scene injected directly!');
+          }
           return;
         }
 

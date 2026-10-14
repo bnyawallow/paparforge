@@ -22,6 +22,7 @@ import {
   UtensilsCrossed,
   Trees,
   Cpu,
+  Globe,
   Image as ImageIcon
 } from 'lucide-react';
 import { CategoryTab, DockCategory } from './assetTypes';
@@ -39,6 +40,14 @@ export const CANVA_DOCK_CATEGORIES: DockCategory[] = [
     iconName: 'Compass',
     accentColor: '#38bdf8',
     gradient: 'from-sky-500 to-blue-600',
+    group: 'primary',
+  },
+  {
+    id: 'catalog',
+    label: 'Catalog',
+    iconName: 'Globe',
+    accentColor: '#06b6d4',
+    gradient: 'from-cyan-500 to-blue-600',
     group: 'primary',
   },
   {
@@ -215,6 +224,7 @@ export function CanvaDock({ activeTab, onSelectTab, counts = {} }: CanvaDockProp
   const renderIcon = (name: string, size = 20, className = '') => {
     switch (name) {
       case 'Compass': return <Compass size={size} className={className} />;
+      case 'Globe': return <Globe size={size} className={className} />;
       case 'Building2': return <Building2 size={size} className={className} />;
       case 'Car': return <Car size={size} className={className} />;
       case 'UtensilsCrossed': return <UtensilsCrossed size={size} className={className} />;

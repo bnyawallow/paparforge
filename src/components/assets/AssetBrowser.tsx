@@ -48,6 +48,8 @@ import {
   Cpu
 } from 'lucide-react';
 import { SketchfabBrowser, CURATED_3D_ARCHIVE } from './SketchfabBrowser';
+import { CatalogBrowser } from './CatalogBrowser';
+import { OFFICIAL_ASSET_CATALOG } from '../../lib/assets/catalog';
 import { Asset, AssetType, SceneObject } from '../../types';
 import { SPLINE_3D_ICONS, SplineIconMetadata } from '../viewport/Spline3DIconRenderer';
 import { SPLINE_2D_ICONS, Spline2DIconMetadata } from '../../lib/spline2DIcons';
@@ -708,13 +710,13 @@ export function AssetBrowser() {
   // Sync store asset tab if opened externally
   useEffect(() => {
     if (storeAssetBrowserTab && isAssetBrowserOpen) {
-      if (storeAssetBrowserTab === 'models') {
-        setActiveTab('sketchfab');
+      if (storeAssetBrowserTab === 'models' || storeAssetBrowserTab === 'catalog') {
+        setActiveTab('catalog');
       } else if (storeAssetBrowserTab === 'templates') {
         setActiveTab('discover');
       } else {
         const isValidTab = [
-          'discover', 'buildings', 'vehicles', 'food', 'furniture', 'nature', 'machines',
+          'discover', 'catalog', 'buildings', 'vehicles', 'food', 'furniture', 'nature', 'machines',
           'architecture', 'elements', 'primitives', 'media', 'buttons', 'text-styles', 'ui-kits', 
           'materials', 'textures', 'audio', 'lighting', 'markers', 
           'sketchfab', 'uploads', 'layouts'
@@ -1117,8 +1119,8 @@ export function AssetBrowser() {
     const newObj = asset.createObject(newId, arTargetWidth);
     newObj.parentId = parentId || null;
 
-    // Ensure all 3D assets are instantiated with neutral upright rotation [0, 0, 0]
-    newObj.rotation = [0, 0, 0];
+    // Ensure all 3D assets are instantiated Z-Up [90, 0, 0] per app convention
+    newObj.rotation = [90, 0, 0];
 
     addObject(newObj, parentId || undefined);
     const pct = Math.round((asset.categoryProportionFactor || 0.5) * (asset.maxPlacementPercent || 50));
@@ -1450,12 +1452,13 @@ export function AssetBrowser() {
       name: model.name,
       type: 'model',
       position: [0, 0, 0],
-      rotation: [0, 0, 0],
+      rotation: [0, 0, 0], // Normalized Z-Up orientation, registered as 0,0,0 in app
       scale: [1, 1, 1],
       visible: true,
       children: [],
       parentId: parentId || null,
       properties: {
+        url: model.url,
         modelUrl: model.url,
       }
     };
@@ -1636,6 +1639,8 @@ export function AssetBrowser() {
   // Filter chips per category
   const filterChipsForTab = useMemo(() => {
     switch (activeTab) {
+      case 'catalog':
+        return ['All', 'Kenney', 'Quaternius', 'Poly Haven', 'Khronos', 'NASA', 'Sketchfab', '3D Model', 'Texture', 'HDRI', 'CC0', 'CC-BY'];
       case 'buildings':
         return ['All', 'Realistic Buildings', 'Cartoon Buildings', 'Temples & Pagodas', 'Houses & Villas', 'Skyscrapers & Towers', 'Castles & Historic', 'Asian Heritage', 'European & Nordic', 'Modern & Modular'];
       case 'vehicles':
@@ -1682,6 +1687,7 @@ export function AssetBrowser() {
   // Asset counts for dock badges
   const categoryCounts = useMemo(() => {
     return {
+      'catalog': OFFICIAL_ASSET_CATALOG.length,
       'buildings': BUILDING_ASSETS.length,
       'vehicles': VEHICLES_ASSETS.length,
       'food': FOOD_UTENSIL_ASSETS.length,
@@ -2008,6 +2014,11 @@ export function AssetBrowser() {
                   </section>
                 )}
               </div>
+            )}
+
+            {/* OFFICIAL ASSET CATALOG (Kenney, Quaternius, Poly Haven, Khronos, NASA, Sketchfab) */}
+            {activeTab === 'catalog' && (
+              <CatalogBrowser onAssetAdded={handleAssetAddedSuccess} />
             )}
 
             {/* ARCHITECTURE & REAL 3D ASSETS TAB (Furniture, Electronics, Vehicles, Machines, Nature, Props) */}
@@ -2804,13 +2815,13 @@ export function AssetBrowser() {
                                 name: item.name,
                                 type: 'model',
                                 position: [0, 0, 0],
-                                rotation: [90, 0, 0],
+                                rotation: [0, 0, 0],
                                 scale: [1, 1, 1],
                                 visible: true,
                                 locked: false,
                                 children: [],
                                 parentId: parentId || null,
-                                properties: { modelUrl: item.url }
+                                properties: { url: item.url, modelUrl: item.url }
                               };
                               addObject(newObj, parentId || undefined);
                               showToast(`Added ${item.platform} 3D model "${item.name}" to scene`);
@@ -3283,7 +3294,7 @@ export function AssetBrowser() {
                       name: item.name,
                       type: 'model',
                       position: [0, 0, 0],
-                      rotation: [90, 0, 0], // Instantiated Z-Up as required by app convention
+                      rotation: [0, 0, 0], // Normalized Z-Up orientation, registered as 0,0,0 in app
                       scale: [1, 1, 1],
                       visible: true,
                       locked: false,
@@ -3405,12 +3416,12 @@ export function AssetBrowser() {
                                   name: asset.name,
                                   type: 'model',
                                   position: [0, 0, 0],
-                                  rotation: [90, 0, 0],
+                                  rotation: [0, 0, 0],
                                   scale: [1, 1, 1],
                                   visible: true,
                                   children: [],
                                   parentId: null,
-                                  properties: { modelUrl: asset.url }
+                                  properties: { url: asset.url, modelUrl: asset.url }
                                 };
                                 addObject(newObj);
                                 showToast(`Added "${asset.name}" to scene`);

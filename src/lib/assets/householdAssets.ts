@@ -65,7 +65,7 @@ export const HOUSEHOLD_ASSETS: Real3DAsset[] = [
     'RAIN SHOWER',
     'bg-blue-500/20 text-blue-300 border-blue-500/30',
     '🚿',
-    `${BASE_ITEM_URL}/shower/thumbnail.webp`,
+    `https://images.unsplash.com/photo-1584622650111-993a426fbf0a?w=300&q=80`,
     `${BASE_ITEM_URL}/shower/model.glb`,
     '#3b82f6',
     0.35,

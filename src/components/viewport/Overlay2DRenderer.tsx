@@ -1617,6 +1617,9 @@ export function Overlay2DRenderer({ isPreviewMode = false }: { isPreviewMode?: b
           if (obj.type === 'hudImage') {
             const currentShape = props.shape || props.hudShape || 'rectangle';
             const currentBorderWidth = props.borderWidth !== undefined ? props.borderWidth : (props.borderSize !== undefined ? props.borderSize : 0);
+            const imgSrc = props.imageUrl || props.textureUrl || props.url || props.thumbnail || '';
+            const fitMode = props.objectFit || (props.hudShape === 'circle' ? 'cover' : 'contain');
+
             return (
               <div 
                 key={obj.id} 
@@ -1635,6 +1638,7 @@ export function Overlay2DRenderer({ isPreviewMode = false }: { isPreviewMode?: b
                     : 'none'),
                   aspectRatio: currentShape === 'circle' ? '1 / 1' : undefined,
                   cursor: !isPreviewMode ? 'move' : (hasTapInteraction ? 'pointer' : 'default'),
+                  background: props.backgroundColor || 'transparent'
                 }}
                 onMouseDown={handleMouseDown}
                 onClick={handleOverlayClick}
@@ -1643,12 +1647,28 @@ export function Overlay2DRenderer({ isPreviewMode = false }: { isPreviewMode?: b
               >
                 <HUDElementBehaviorListener obj={obj} isPreviewMode={isPreviewMode} />
                 {renderResizeHandles()}
-                <img 
-                  src={props.textureUrl || 'https://via.placeholder.com/200'}
-                  alt={obj.name}
-                  className="w-full h-full object-cover select-none pointer-events-none"
-                  draggable={false}
-                />
+                {imgSrc ? (
+                  <img 
+                    src={imgSrc}
+                    alt={obj.name}
+                    className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'} select-none pointer-events-none transition-transform duration-200`}
+                    draggable={false}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLElement).style.display = 'none';
+                      const fallback = e.currentTarget.parentElement?.querySelector('.hud-image-fallback') as HTMLElement | null;
+                      if (fallback) fallback.style.display = 'flex';
+                    }}
+                  />
+                ) : null}
+                <div 
+                  className="hud-image-fallback w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 to-indigo-950 p-2 text-center"
+                  style={{ display: imgSrc ? 'none' : 'flex' }}
+                >
+                  <Sparkles size={20} className="text-cyan-400 mb-1 animate-pulse" />
+                  <span className="text-[10px] font-mono font-bold text-cyan-200 truncate w-full px-1">
+                    {obj.name}
+                  </span>
+                </div>
                 {children.map((child: any) => renderOverlayObject(child))}
               </div>
             );

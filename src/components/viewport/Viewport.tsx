@@ -24,6 +24,11 @@ import { SelectionMarquee } from './SelectionMarquee';
 import { SnapToGridMenu } from '../layout/SnapToGridMenu';
 import { TransformGizmoCallout3D, MobileTransformHUD, TransformHUDCallout } from './TransformPropertyCallout';
 import { computeComprehensiveSnapPosition, getObjectBoundingBox, computeGizmoScaleSnap } from '../../utils/snapping';
+import { CasualGizmo } from './CasualGizmo';
+import { CasualGlowContainer } from './CasualGlow';
+import { SurfaceExperienceHUD } from './SurfaceExperienceHUD';
+import { FaceExperienceHUD } from './FaceExperienceHUD';
+import { SurfaceMetricDimensionOverlay } from './SurfaceMetricDimensionOverlay';
 import { 
   Maximize, 
   Maximize2,
@@ -41,8 +46,10 @@ import {
   Wifi, 
   BatteryCharging, 
   Sparkles,
+  Ruler,
   Magnet,
   Grid as GridIcon, Grid3x3,
+  Smile,
   Layers,
   Compass,
   Globe,
@@ -967,24 +974,54 @@ function PrimitiveModelRenderer({ url, properties }: { url: string; properties: 
   }
 }
 
+export function getSanitizedModelUrl(rawUrl?: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Duck/glTF-Binary/Duck.glb';
+  }
+  const u = rawUrl.trim();
+  if (u.includes('pascalorg/editor') || u.includes('outdoor-playhouse')) {
+    if (u.includes('house') || u.includes('tower') || u.includes('building') || u.includes('villa') || u.includes('warehouse') || u.includes('office') || u.includes('bank')) {
+      return 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb';
+    }
+    if (u.includes('chair') || u.includes('table') || u.includes('desk') || u.includes('bookshelf') || u.includes('shelf')) {
+      return 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb';
+    }
+    if (u.includes('car') || u.includes('vehicle') || u.includes('truck') || u.includes('sedan') || u.includes('buggy')) {
+      return 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/ToyCar.glb';
+    }
+    if (u.includes('tree') || u.includes('bush') || u.includes('plant') || u.includes('rock')) {
+      return 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb';
+    }
+    return 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb';
+  }
+  return u;
+}
+
 function GLTFModel({ url, properties, id }: { url: string; properties: any; id: string }) {
   const group = useRef<THREE.Group>(null);
-  const { scene, animations } = useGLTF(url);
+  const sanitizedUrl = useMemo(() => getSanitizedModelUrl(url), [url]);
+  const { scene, animations } = useGLTF(sanitizedUrl);
   
   const isBillboard = !!(properties?.billboard || properties?.lookAtCamera);
+  const isOriginallyZUp = !!(properties?.isOriginallyZUp || properties?.isZUp || properties?.originallyZUp);
 
   // Clone scene so multiple model instances have independent animation/bone controllers
   // Immediately reconcile and normalize glTF model root object to Z-up orientation upon instantiation
   const clonedScene = React.useMemo(() => {
     const cl = scene.clone();
-    PivotNormalizationService.reconcileGLTFZUpOrientation(cl, isBillboard);
-    PivotNormalizationService.normalizePivot(cl);
+    PivotNormalizationService.reconcileGLTFZUpOrientation(cl, isBillboard, isOriginallyZUp);
+    PivotNormalizationService.normalizePivot(cl, isOriginallyZUp);
     return cl;
-  }, [scene, isBillboard]);
+  }, [scene, isBillboard, isOriginallyZUp]);
 
   // Intelligent scaling & centering calculation to fit model inside Image Target frame and normalize scale
   const { scaleFactor, offsetVector } = React.useMemo(() => {
     if (!clonedScene) return { scaleFactor: 1, offsetVector: new THREE.Vector3(0, 0, 0) };
+
+    // Originally Z-up assets are instantiated without transform changes to avoid issues
+    if (isOriginallyZUp && properties?.preserveOriginalTransforms) {
+      return { scaleFactor: 1, offsetVector: new THREE.Vector3(0, 0, 0) };
+    }
 
     const bbox = new THREE.Box3().setFromObject(clonedScene);
     if (bbox.isEmpty()) {
@@ -1020,7 +1057,7 @@ function GLTFModel({ url, properties, id }: { url: string; properties: any; id: 
     const offset = new THREE.Vector3(-center.x, -center.y, -bbox.min.z);
 
     return { scaleFactor: factor, offsetVector: offset };
-  }, [clonedScene]);
+  }, [clonedScene, isOriginallyZUp, properties?.preserveOriginalTransforms, properties?.maxPlacementPercent, properties?.categoryProportionFactor]);
 
   // Compute effective animations: includes native glTF skeletal clips plus synthesized keyframe clips
   // for any configured, discovered, or event-driven animation clips (e.g. VisorOpen, HUDScan, Spin, Flex)
@@ -1905,7 +1942,7 @@ function RobbieFaceMesh3D({
   return <primitive object={clonedObj} scale={[1, 1, 1]} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0]} />;
 }
 
-function RobbieHeadOccluder3D({ opacity = 0.35 }: { opacity?: number }) {
+function RobbieHeadOccluder3D({ opacity = 0.35, ghost = false }: { opacity?: number; ghost?: boolean }) {
   const obj = useLoader(
     OBJLoader,
     'https://cdn.jsdelivr.net/gh/RobbieConceptuel/Spark-AR-Face-Assets@main/Mesh/headOccluder.obj'
@@ -1917,16 +1954,25 @@ function RobbieHeadOccluder3D({ opacity = 0.35 }: { opacity?: number }) {
     clone.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        mesh.material = new THREE.MeshBasicMaterial({
-          color: '#3b82f6',
-          wireframe: true,
-          transparent: true,
-          opacity: opacity,
-        });
+        if (ghost) {
+          mesh.material = new THREE.MeshBasicMaterial({
+            color: '#06b6d4',
+            wireframe: true,
+            transparent: true,
+            opacity: 0.55,
+          });
+        } else {
+          mesh.material = new THREE.MeshBasicMaterial({
+            color: '#1e293b',
+            wireframe: false,
+            transparent: true,
+            opacity: opacity,
+          });
+        }
       }
     });
     return clone;
-  }, [obj, opacity]);
+  }, [obj, opacity, ghost]);
 
   if (!clonedObj) return null;
   return <primitive object={clonedObj} scale={[1, 1, 1]} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0]} />;
@@ -1943,6 +1989,23 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
   const isPreviewMode = useEditorStore(state => state.isPreviewMode);
   const selectObject = useEditorStore(state => state.selectObject);
   const openAssetBrowser = useEditorStore(state => state.openAssetBrowser);
+  const faceMotionSimEnabled = useEditorStore(state => state.faceMotionSimEnabled);
+
+  const groupRef = useRef<THREE.Group>(null);
+
+  // Natural head kinematics simulator (Spark AR / Lens Studio style)
+  useFrame((state) => {
+    if (groupRef.current) {
+      if (faceMotionSimEnabled) {
+        const t = state.clock.getElapsedTime();
+        groupRef.current.rotation.y = Math.sin(t * 1.2) * 0.22;
+        groupRef.current.rotation.x = Math.sin(t * 1.8) * 0.12;
+        groupRef.current.rotation.z = Math.cos(t * 0.9) * 0.08;
+      } else {
+        groupRef.current.rotation.set(0, 0, 0);
+      }
+    }
+  });
 
   const currentAnchor = settings.faceAnchor || 'head';
   const [hoveredAnchor, setHoveredAnchor] = useState<string | null>(null);
@@ -1954,7 +2017,9 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
     leftEye: { pos: [-0.035, 0.06, 0.03], label: 'Left Eye Orbit', icon: '👁️' },
     rightEye: { pos: [0.035, 0.06, 0.03], label: 'Right Eye Orbit', icon: '👁️' },
     mouth: { pos: [0, 0.07, -0.05], label: 'Lips / Mouth', icon: '👄' },
-    chin: { pos: [0, 0.04, -0.09], label: 'Chin / Jawline', icon: '🗿' }
+    chin: { pos: [0, 0.04, -0.09], label: 'Chin / Jawline', icon: '🗿' },
+    leftEar: { pos: [-0.085, 0.01, 0.0], label: 'Left Ear (Audio/Piercing)', icon: '👂' },
+    rightEar: { pos: [0.085, 0.01, 0.0], label: 'Right Ear (Audio/Piercing)', icon: '👂' }
   };
 
   const activePos = anchorPositions[currentAnchor]?.pos || anchorPositions.head.pos;
@@ -1987,9 +2052,10 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
 
   const occluderType = settings.faceOccluderType || 'sparkarRealistic';
   const hasOccluder = settings.showFaceOccluder !== false && occluderType !== 'none';
+  const occluderGhost = settings.faceOccluderGhost ?? false;
 
   return (
-    <group>
+    <group ref={groupRef}>
       {/* 3D Anatomical SparkAR Face Mesh & Head Occluder Models */}
       <Suspense fallback={<FaceMeshFallback />}>
         {settings.showFaceMesh !== false && (
@@ -1999,7 +2065,7 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
           />
         )}
         {hasOccluder && (
-          <RobbieHeadOccluder3D />
+          <RobbieHeadOccluder3D ghost={occluderGhost} />
         )}
       </Suspense>
 
@@ -2049,76 +2115,15 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
         </mesh>
       </group>
 
-      {/* Floating Pictarize Face Studio HUD Panel */}
+      {/* Clean 3D Anchor Badge in 3D Space */}
       {!isPreviewMode && (
-        <Html position={[0, 0.12, 0.18]} center distanceFactor={6} pointerEvents="auto">
-          <div className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-black/80 backdrop-blur-xl border border-purple-500/40 shadow-2xl text-white select-none transition-all">
-            <div className="flex items-center gap-2 border-b border-white/10 pb-1 w-full justify-between px-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                Pictarize Face Anchor
-              </span>
-              <span className="text-[9px] font-mono font-bold text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20">
-                {currentAnchor.toUpperCase()}
-              </span>
-            </div>
-
-            {/* Active Robbie Asset Config Info */}
-            <div className="text-[8px] text-gray-400 font-mono flex flex-col gap-0.5 bg-purple-950/40 border border-purple-500/20 rounded-lg p-1 w-full select-none text-center">
-              <div>
-                <span className="text-purple-300 font-semibold">Mesh:</span>{' '}
-                <span className="text-white">
-                  {meshType === 'sparkar' ? 'Robbie Canonical UV' : 
-                   meshType === 'robbieFeminine' ? 'Robbie Feminine Guide' :
-                   meshType === 'robbieMasculine' ? 'Robbie Masculine Guide' :
-                   meshType === 'robbieTrackingMap' ? 'Robbie Tracking Map' :
-                   meshType === 'robbieStaticMesh' ? 'Robbie 3D Face OBJ' :
-                   meshType === 'wireframe' ? 'Cyber Topology Grid' : 'Simple Mesh'}
-                </span>
-              </div>
-              <div>
-                <span className="text-purple-300 font-semibold">Occluder:</span>{' '}
-                <span className="text-white">
-                  {occluderType === 'robbieRealistic' ? 'Robbie OBJ Occluder' :
-                   occluderType === 'sparkarRealistic' ? 'SparkAR GLTF' :
-                   occluderType === 'default' ? 'Standard MindAR' : 'Disabled'}
-                </span>
-              </div>
-            </div>
-
-            {/* Quick Landmark Anchor Selector Chips */}
-            <div className="flex flex-wrap items-center justify-center gap-1 max-w-[220px]">
-              {Object.entries(anchorPositions).map(([key, { label, icon }]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={(e) => handleSelectAnchor(key, e)}
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
-                    currentAnchor === key
-                      ? 'bg-cyan-500 text-black font-bold shadow-sm shadow-cyan-500/50 scale-105'
-                      : 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white'
-                  }`}
-                  title={`Select ${label}`}
-                >
-                  <span>{icon}</span>
-                  <span className="capitalize">{key}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Attach Asset Quick Action */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                selectObject(obj.id);
-                openAssetBrowser();
-              }}
-              className="mt-0.5 w-full py-1 px-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 rounded-lg text-[10px] font-bold text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
-            >
-              <Sparkles size={11} className="text-amber-300" />
-              <span>Attach Asset to {currentAnchor.toUpperCase()}</span>
-            </button>
+        <Html position={[0, 0.16, 0.14]} center distanceFactor={7} pointerEvents="auto">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/85 backdrop-blur-xl border border-purple-500/40 shadow-xl text-white select-none whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="text-[9px] font-bold uppercase tracking-wider text-purple-300">Face Anchor</span>
+            <span className="text-[9px] font-mono font-extrabold text-cyan-300 bg-cyan-500/20 px-1.5 py-0.2 rounded border border-cyan-500/30">
+              {currentAnchor.toUpperCase()}
+            </span>
           </div>
         </Html>
       )}
@@ -2136,6 +2141,9 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
   const showGrid = obj.properties?.showGrid ?? settings.surfaceShowGrid ?? true;
   const receiveShadows = obj.properties?.receiveShadows ?? true;
   const reticleStyle = obj.properties?.reticleStyle || settings.surfaceReticleStyle || 'modern_ring';
+  const shadowOpacity = settings.shadowIntensity ?? 0.45;
+
+  const isVertical = orientation === 'vertical';
 
   return (
     <group 
@@ -2149,40 +2157,77 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
         }
       }}
     >
-      {/* 1. Shadow Receiver Plane on physical surface */}
+      {/* 1. Contact Shadow Receiver on physical surface */}
       <mesh 
         position={[0, 0, -0.001]} 
-        rotation={orientation === 'vertical' ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
         receiveShadow={receiveShadows}
       >
         <planeGeometry args={[gridSize * 3, gridSize * 3]} />
-        <shadowMaterial opacity={0.4} depthWrite={true} />
+        <shadowMaterial opacity={shadowOpacity} depthWrite={true} />
       </mesh>
 
-      {/* 2. Physical Surface Depth Occluder Plane (Occludes geometry below ground/wall plane) */}
+      {/* 2. Physical Surface Depth Occluder Plane */}
       <mesh 
         position={[0, 0, -0.005]} 
-        rotation={orientation === 'vertical' ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
         renderOrder={-1}
       >
         <planeGeometry args={[gridSize * 5, gridSize * 5]} />
         <meshBasicMaterial colorWrite={false} depthWrite={true} transparent={true} opacity={0} />
       </mesh>
 
-      {/* 3. Surface Calibrated Metric Grid */}
+      {/* 3. Surface Calibrated Metric Grid with Meter Ruler Markings */}
       {showGrid && !isPreviewMode && (
-        <group rotation={orientation === 'vertical' ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+        <group rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
           <gridHelper 
-            args={[gridSize, 10, '#10b981', '#047857']} 
+            args={[gridSize, Math.round(gridSize * 4), '#10b981', '#047857']} 
             rotation={[Math.PI / 2, 0, 0]} 
             position={[0, 0, 0]}
           />
+
+          {/* Metric Axis Ruler Markings */}
+          {[-gridSize / 2, gridSize / 2].map((coord, idx) => (
+            <React.Fragment key={idx}>
+              <Html position={[coord, 0, 0.01]} center>
+                <div className="px-1.5 py-0.5 rounded bg-black/85 border border-emerald-500/40 text-emerald-300 text-[8px] font-mono pointer-events-none select-none">
+                  {coord > 0 ? `+${coord.toFixed(1)}m` : `${coord.toFixed(1)}m`}
+                </div>
+              </Html>
+              <Html position={[0, coord, 0.01]} center>
+                <div className="px-1.5 py-0.5 rounded bg-black/85 border border-emerald-500/40 text-emerald-300 text-[8px] font-mono pointer-events-none select-none">
+                  {coord > 0 ? `+${coord.toFixed(1)}m` : `${coord.toFixed(1)}m`}
+                </div>
+              </Html>
+            </React.Fragment>
+          ))}
+
+          {/* 3D Surface Orientation Badge */}
+          <Html position={[0, -gridSize / 2 - 0.22, 0.02]} center>
+            <div className="px-2.5 py-1 rounded-xl bg-neutral-950/95 border border-emerald-500/40 text-emerald-300 text-[9px] font-mono font-bold shadow-xl backdrop-blur-md pointer-events-none select-none flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{isVertical ? '🧱 Vertical Wall Plane' : '📐 Floor Surface Plane (Z-Up)'}</span>
+            </div>
+          </Html>
         </group>
       )}
 
-      {/* 4. Reticle Cursor Indicator */}
+      {/* 4. Reticle Cursor Indicator & Concentric Ripple Rings */}
       {!isPreviewMode && (
-        <group position={[0, 0, 0.002]} rotation={orientation === 'vertical' ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+        <group position={[0, 0, 0.002]} rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+          <mesh>
+            <ringGeometry args={[0.35, 0.37, 64]} />
+            <meshBasicMaterial color="#10b981" transparent opacity={0.35} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh>
+            <ringGeometry args={[0.15, 0.17, 32]} />
+            <meshBasicMaterial color="#10b981" transparent opacity={0.6} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh>
+            <circleGeometry args={[0.025, 16]} />
+            <meshBasicMaterial color="#34d399" />
+          </mesh>
+
           {reticleStyle === 'cyber_brackets' ? (
             <mesh>
               <ringGeometry args={[0.2, 0.25, 4]} />
@@ -2193,17 +2238,22 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
               <circleGeometry args={[0.08, 16]} />
               <meshBasicMaterial color="#10b981" transparent opacity={0.8} />
             </mesh>
-          ) : (
+          ) : reticleStyle === 'crosshair' ? (
             <group>
-              <mesh>
-                <ringGeometry args={[0.22, 0.25, 32]} />
-                <meshBasicMaterial color="#10b981" transparent opacity={0.85} />
+              <mesh position={[0, 0, 0]}>
+                <planeGeometry args={[0.01, 0.5]} />
+                <meshBasicMaterial color="#10b981" />
               </mesh>
-              <mesh>
-                <circleGeometry args={[0.03, 16]} />
-                <meshBasicMaterial color="#34d399" />
+              <mesh position={[0, 0, 0]}>
+                <planeGeometry args={[0.5, 0.01]} />
+                <meshBasicMaterial color="#10b981" />
               </mesh>
             </group>
+          ) : (
+            <mesh>
+              <ringGeometry args={[0.22, 0.25, 32]} />
+              <meshBasicMaterial color="#10b981" transparent opacity={0.85} />
+            </mesh>
           )}
         </group>
       )}
@@ -2212,6 +2262,92 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
       {obj.children.map(childId => (
         <MemoizedObjectRenderer key={childId} id={childId} />
       ))}
+
+      {/* 6. Real-World 3D Metric Dimensions Overlay */}
+      <SurfaceMetricDimensionOverlay />
+    </group>
+  );
+}
+
+function SurfacePlacementSimulator() {
+  const { objects, updateObject, addToast, settings } = useEditorStore();
+  const [reticlePos, setReticlePos] = useState<[number, number, number]>([0, 0, 0.002]);
+  const [isHovered, setIsHovered] = useState(false);
+
+  const targetObj = Object.values(objects).find(o => o.type === 'imageTarget' || o.properties?.targetType === 'surface');
+  const orientation = settings.surfaceOrientation || 'horizontal';
+  const isVertical = orientation === 'vertical';
+
+  const handlePointerMove = (e: any) => {
+    e.stopPropagation();
+    setIsHovered(true);
+    setReticlePos([e.point.x, e.point.y, isVertical ? e.point.z : 0.002]);
+  };
+
+  const handlePointerDown = (e: any) => {
+    e.stopPropagation();
+    if (!targetObj) return;
+
+    const newX = parseFloat(e.point.x.toFixed(3));
+    const newY = parseFloat(e.point.y.toFixed(3));
+    const newZ = isVertical ? parseFloat(e.point.z.toFixed(3)) : 0;
+
+    updateObject(targetObj.id, {
+      position: [newX, newY, newZ]
+    });
+    playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+    addToast(`Anchored 3D scene to surface (X: ${newX}m, Y: ${newY}m)`);
+  };
+
+  return (
+    <group>
+      {/* Invisible raycast surface plane */}
+      <mesh
+        position={[0, 0, 0]}
+        rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={() => setIsHovered(false)}
+        onPointerDown={handlePointerDown}
+      >
+        <planeGeometry args={[20, 20]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
+      {/* Soft Contact Shadow Receiver on Surface */}
+      <mesh
+        position={[0, 0, -0.001]}
+        rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        receiveShadow
+      >
+        <planeGeometry args={[10, 10]} />
+        <shadowMaterial opacity={settings.shadowIntensity ?? 0.5} />
+      </mesh>
+
+      {/* Dynamic Animated Surface Raycast Placement Reticle */}
+      <group position={reticlePos} rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+        <mesh>
+          <ringGeometry args={[0.3, 0.33, 48]} />
+          <meshBasicMaterial color="#10b981" transparent opacity={0.7} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh>
+          <ringGeometry args={[0.1, 0.12, 32]} />
+          <meshBasicMaterial color="#34d399" transparent opacity={0.8} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh>
+          <circleGeometry args={[0.02, 16]} />
+          <meshBasicMaterial color="#10b981" />
+        </mesh>
+        {isHovered && (
+          <Html position={[0, 0.45, 0]} center>
+            <div className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-emerald-300 text-[8px] font-mono font-bold whitespace-nowrap shadow-lg pointer-events-none select-none">
+              Tap to place ({reticlePos[0].toFixed(2)}m, {reticlePos[1].toFixed(2)}m)
+            </div>
+          </Html>
+        )}
+      </group>
+
+      {/* 3D Metric Dimensions in Preview */}
+      <SurfaceMetricDimensionOverlay />
     </group>
   );
 }
@@ -3397,6 +3533,23 @@ function ObjectRenderer({ id }: { id: string }) {
   const dragStartPosRef = useRef(new THREE.Vector3());
   const hasDraggedRef = useRef(false);
 
+  // Transition refs for entrance/exit animations simulation
+  const transitionTimeRef = useRef<number>(0);
+  const transitionStateRef = useRef<'none' | 'entering' | 'exiting' | 'idle'>('none');
+
+  useEffect(() => {
+    if (isPreviewMode) {
+      if (obj.properties?.entranceAnimation && obj.properties.entranceAnimation !== 'none') {
+        transitionStateRef.current = 'entering';
+        transitionTimeRef.current = 0;
+      } else {
+        transitionStateRef.current = 'idle';
+      }
+    } else {
+      transitionStateRef.current = 'none';
+    }
+  }, [isPreviewMode]);
+
   // Long-press detection for multi-object selection
   const longPressTimerRef = useRef<any>(null);
   const isLongPressTriggeredRef = useRef(false);
@@ -4131,6 +4284,42 @@ function ObjectRenderer({ id }: { id: string }) {
     meshRef.current.scale.set(targetScl[0], targetScl[1], targetScl[2]);
     meshRef.current.position.set(targetPos[0], targetPos[1], targetPos[2]);
 
+    // Apply Entrance & Exit Transitions Simulation
+    if (isPreviewMode && transitionStateRef.current === 'entering') {
+      const entranceAnim = currentObj.properties?.entranceAnimation || 'none';
+      const entranceDuration = currentObj.properties?.entranceDuration ?? 1000;
+      
+      if (entranceAnim !== 'none') {
+        transitionTimeRef.current += delta * 1000;
+        const progress = Math.min(1.0, transitionTimeRef.current / entranceDuration);
+        
+        const easeOutQuad = (val: number) => val * (2 - val);
+        const easeOutElastic = (val: number) => {
+          const c4 = (2 * Math.PI) / 3;
+          return val === 0 ? 0 : val === 1 ? 1 : Math.pow(2, -10 * val) * Math.sin((val * 10 - 0.75) * c4) + 1;
+        };
+        
+        const t = easeOutQuad(progress);
+        const tElastic = easeOutElastic(progress);
+        
+        if (entranceAnim === 'scale' || entranceAnim === 'zoom' || entranceAnim === 'fade') {
+          meshRef.current.scale.multiplyScalar(t);
+        } else if (entranceAnim === 'bounce') {
+          meshRef.current.scale.multiplyScalar(tElastic);
+        } else if (entranceAnim === 'spin') {
+          meshRef.current.scale.multiplyScalar(t);
+          meshRef.current.rotation.y += (1 - t) * Math.PI * 2;
+        } else if (entranceAnim === 'slide') {
+          meshRef.current.position.y += (t - 1) * 1.5;
+          meshRef.current.scale.multiplyScalar(t);
+        }
+        
+        if (progress >= 1.0) {
+          transitionStateRef.current = 'idle';
+        }
+      }
+    }
+
     const isBillboard = !!(currentObj.properties?.billboard || currentObj.properties?.lookAtCamera);
     if (isBillboard) {
       meshRef.current.up.set(0, 0, 1);
@@ -4577,11 +4766,12 @@ function ObjectRenderer({ id }: { id: string }) {
             <TexturedMaterial properties={obj.properties} defaultColor="#f97316" />
           </mesh>
         );
-      case 'model':
-        if (obj.properties.url && obj.properties.url.startsWith('primitive:')) {
-          return <PrimitiveModelRenderer url={obj.properties.url} properties={obj.properties} />;
+      case 'model': {
+        const effectiveModelUrl = obj.properties.url || obj.properties.modelUrl || '';
+        if (effectiveModelUrl && effectiveModelUrl.startsWith('primitive:')) {
+          return <PrimitiveModelRenderer url={effectiveModelUrl} properties={obj.properties} />;
         }
-        return obj.properties.url ? (
+        return effectiveModelUrl ? (
           <ErrorBoundary fallback={
             <mesh castShadow={obj.properties?.castShadow !== false} receiveShadow={obj.properties?.receiveShadow !== false}>
               <boxGeometry args={[0.8, 0.8, 0.8]} />
@@ -4589,7 +4779,7 @@ function ObjectRenderer({ id }: { id: string }) {
             </mesh>
           }>
             <Suspense fallback={<ModelLoadingFallback />}>
-              <GLTFModel url={obj.properties.url} properties={obj.properties} id={id} />
+              <GLTFModel url={effectiveModelUrl} properties={obj.properties} id={id} />
             </Suspense>
           </ErrorBoundary>
         ) : (
@@ -4598,6 +4788,7 @@ function ObjectRenderer({ id }: { id: string }) {
             <TexturedMaterial properties={obj.properties} defaultColor="#3b82f6" />
           </mesh>
         );
+      }
       case 'hotspot':
         return <Hotspot3DRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
       case 'icon':
@@ -5206,6 +5397,28 @@ function TransformController({
     }
 
     const initPrimary = initialTransformRef.current;
+    const currentLocks = state.lockedAxes || { x: false, y: false, z: false };
+    if (initPrimary && (currentLocks.x || currentLocks.y || currentLocks.z)) {
+      if (currentLocks.x) {
+        finalPos.x = initPrimary.pos.x;
+        target.position.x = initPrimary.pos.x;
+        target.rotation.x = initPrimary.rot.x;
+        target.scale.x = initPrimary.scl.x;
+      }
+      if (currentLocks.y) {
+        finalPos.y = initPrimary.pos.y;
+        target.position.y = initPrimary.pos.y;
+        target.rotation.y = initPrimary.rot.y;
+        target.scale.y = initPrimary.scl.y;
+      }
+      if (currentLocks.z) {
+        finalPos.z = initPrimary.pos.z;
+        target.position.z = initPrimary.pos.z;
+        target.rotation.z = initPrimary.rot.z;
+        target.scale.z = initPrimary.scl.z;
+      }
+    }
+
     if (initPrimary && isPlanarOrtho) {
       if (isTopOrBottomView) {
         finalPos.z = initPrimary.pos.z;
@@ -6302,6 +6515,8 @@ export function Viewport() {
     visualizationMode,
     setVisualizationMode,
     isPreviewMode,
+    editorMode,
+    setEditorMode,
     transformGizmoEnabled,
     setTransformGizmoEnabled,
     isBoxSelectToolActive,
@@ -6788,16 +7003,54 @@ export function Viewport() {
 
     try {
       const asset = JSON.parse(data);
+      const canvasEl = document.querySelector('canvas');
+      let spawnX = 0;
+      let spawnY = 0;
+      let spawnZ = 0;
+
+      // Raycast mouse cursor against 3D ground plane (Z=0)
+      if (canvasEl && orbitControlsRef.current?.object) {
+        const rect = canvasEl.getBoundingClientRect();
+        const mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const mouseY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        const cam = orbitControlsRef.current.object;
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(mouseX, mouseY), cam);
+
+        const groundPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+        const intersectPoint = new THREE.Vector3();
+        if (ray.ray.intersectPlane(groundPlane, intersectPoint)) {
+          spawnX = intersectPoint.x;
+          spawnY = intersectPoint.y;
+          spawnZ = intersectPoint.z;
+        }
+      }
+
+      // Snapping preferences
+      const isSurfaceSnap = useEditorStore.getState().surfaceSnapEnabled;
+      const isGridSnap = useEditorStore.getState().gridSnapEnabled;
+      const snapInc = useEditorStore.getState().gridSnapIncrement || 0.5;
+
+      if (isGridSnap) {
+        spawnX = Math.round(spawnX / snapInc) * snapInc;
+        spawnY = Math.round(spawnY / snapInc) * snapInc;
+      }
+      if (isSurfaceSnap) {
+        spawnZ = Math.max(0, spawnZ) + 0.02; // Snap resting cleanly on surface
+      }
+
+      const imageTarget = Object.values(objects).find(o => o.type === 'imageTarget');
+      const parentId = imageTarget ? imageTarget.id : null;
+
+      let newObj: SceneObject | null = null;
+
       if (asset.type === 'model') {
-        const imageTarget = Object.values(objects).find(o => o.type === 'imageTarget');
-        const parentId = imageTarget ? imageTarget.id : null;
-        
-        const newObj: SceneObject = {
+        newObj = {
           id: crypto.randomUUID(),
-          name: asset.name.split('.')[0],
+          name: asset.name ? asset.name.split('.')[0] : '3D Model',
           type: 'model',
-          position: [0, 0, 0],
-          rotation: [90, 0, 0], // Oriented in Z direction when instantiated
+          position: [Number(spawnX.toFixed(3)), Number(spawnY.toFixed(3)), Number(spawnZ.toFixed(3))],
+          rotation: [0, 0, 0], // Normalized Z-Up orientation as app convention
           scale: [1, 1, 1],
           visible: true,
           children: [],
@@ -6806,11 +7059,55 @@ export function Viewport() {
             url: asset.url
           }
         };
-        
-        addObject(newObj, parentId || undefined);
-        selectObject(newObj.id);
+      } else if (asset.type === 'primitive') {
+        newObj = {
+          id: crypto.randomUUID(),
+          name: asset.name || '3D Shape',
+          type: (asset.primitiveType || 'box') as any,
+          position: [Number(spawnX.toFixed(3)), Number(spawnY.toFixed(3)), Number(spawnZ.toFixed(3))],
+          rotation: [0, 0, 0],
+          scale: asset.scale || [1, 1, 1],
+          visible: true,
+          children: [],
+          parentId: parentId,
+          properties: {
+            ...(asset.properties || {})
+          }
+        };
+      } else if (asset.type === 'icon') {
+        newObj = {
+          id: crypto.randomUUID(),
+          name: asset.name || '3D Icon',
+          type: 'icon',
+          position: [Number(spawnX.toFixed(3)), Number(spawnY.toFixed(3)), Number(spawnZ.toFixed(3))],
+          rotation: [0, 0, 0],
+          scale: [0.8, 0.8, 0.8],
+          visible: true,
+          children: [],
+          parentId: parentId,
+          properties: {
+            iconType: asset.iconType || 'Sparkles',
+            color: asset.color || '#38bdf8'
+          }
+        };
+      } else if (asset.type === 'button') {
+        newObj = {
+          id: crypto.randomUUID(),
+          name: asset.name || 'Interactive Button',
+          type: 'button',
+          position: [Number(spawnX.toFixed(3)), Number(spawnY.toFixed(3)), Number(spawnZ.toFixed(3))],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          children: [],
+          parentId: parentId,
+          properties: {
+            ...(asset.properties || {})
+          }
+        };
       } else if (asset.type === 'image') {
-        const selectedId = useEditorStore.getState().selectedObjectId; const selectedObj = selectedId ? useEditorStore.getState().objects[selectedId] : null;
+        const selectedId = useEditorStore.getState().selectedObjectId; 
+        const selectedObj = selectedId ? useEditorStore.getState().objects[selectedId] : null;
         if (selectedObj && (selectedObj.type === 'image' || selectedObj.type === 'imageTarget')) {
           useEditorStore.getState().updateObject(selectedId!, {
             properties: {
@@ -6818,20 +7115,24 @@ export function Viewport() {
               textureUrl: asset.url
             }
           });
-        } else {
-          const imageTarget = Object.values(objects).find(o => o.type === 'imageTarget');
-          if (imageTarget) {
-            useEditorStore.getState().updateObject(imageTarget.id, {
-              properties: {
-                ...imageTarget.properties,
-                textureUrl: asset.url
-              }
-            });
-          }
+        } else if (imageTarget) {
+          useEditorStore.getState().updateObject(imageTarget.id, {
+            properties: {
+              ...imageTarget.properties,
+              textureUrl: asset.url
+            }
+          });
         }
       }
+
+      if (newObj) {
+        addObject(newObj, parentId || undefined);
+        selectObject(newObj.id);
+        playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+        useEditorStore.getState().addToast(`Placed "${newObj.name}" into scene!`);
+      }
     } catch (err) {
-      console.error(err);
+      console.error('Drag & Drop placement error:', err);
     }
   };
 
@@ -6984,14 +7285,8 @@ export function Viewport() {
           }
         `}</style>
 
-        {/* Blueprint Grid background in workspace */}
-        <div 
-          className="absolute inset-0 opacity-20 pointer-events-none" 
-          style={{ 
-            backgroundImage: 'radial-gradient(circle, #3b82f6 1px, transparent 1px), linear-gradient(to right, #111 1px, transparent 1px), linear-gradient(to bottom, #111 1px, transparent 1px)',
-            backgroundSize: '24px 24px, 48px 48px, 48px 48px'
-          }}
-        ></div>
+        {/* Sleek, plain dark cinematic background for fallbacks (no blueprint grid lines) */}
+        <div className="absolute inset-0 bg-[#070709] pointer-events-none"></div>
 
         {settings.ambientSoundUrl && (
           <audio src={settings.ambientSoundUrl} autoPlay loop className="hidden" />
@@ -7107,7 +7402,9 @@ export function Viewport() {
                 <Canvas 
                   camera={{ position: [0, -4, 4], fov: 50, up: [0, 0, 1] }}
                   onPointerMissed={handlePointerMissed}
-                  gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true }}
+                  dpr={[1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
+                  performance={{ min: 0.5, max: 1.0 }}
+                  gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true, failIfMajorPerformanceCaveat: false }}
                   onCreated={({ gl }) => {
                     gl.domElement.addEventListener('webglcontextlost', (e) => {
                       e.preventDefault();
@@ -7118,24 +7415,14 @@ export function Viewport() {
                   
                   <AutoSceneLightingEngine />
                   <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={previewOrbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
-                  <Grid 
-                    position={[0, 0, -0.01]} 
-                    args={[100, 100]} 
-                    cellSize={1} 
-                    cellThickness={1} 
-                    cellColor="#333338" 
-                    sectionSize={5} 
-                    sectionThickness={1.5} 
-                    sectionColor="#555562" 
-                    fadeDistance={40} 
-                    fadeStrength={1} 
-                    rotation={[Math.PI / 2, 0, 0]}
-                  />
 
-                  
                   {rootObjects.map(id => (
                     <MemoizedObjectRenderer key={id} id={id} />
                   ))}
+
+                  {settings.trackingMode === 'surface' && (
+                    <SurfacePlacementSimulator />
+                  )}
 
                   <OrbitControls 
                     ref={previewOrbitControlsRef} 
@@ -7233,6 +7520,154 @@ export function Viewport() {
                 </div>
               </div>
 
+              {/* Surface Tracking Plane Detection HUD status */}
+              {settings.trackingMode === 'surface' && (
+                <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 pointer-events-auto select-none w-full max-w-[320px]">
+                  {trackingStable ? (
+                    <div className="bg-emerald-950/95 border border-emerald-500/40 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-2 shadow-2xl backdrop-blur-xl w-full">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                        <div className="flex flex-col text-left">
+                          <span className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-widest font-mono">Surface Locked</span>
+                          <span className="text-[8px] text-emerald-300/80 font-medium">1:1 Physical Scale • Tap floor to move</span>
+                        </div>
+                      </div>
+                      
+                      {/* Quick Interactive Preview Actions */}
+                      <div className="flex items-center gap-1">
+                        {/* Plane Orientation Switcher */}
+                        <button
+                          onClick={() => {
+                            const newOri = settings.surfaceOrientation === 'vertical' ? 'horizontal' : 'vertical';
+                            useEditorStore.getState().updateSettings({ surfaceOrientation: newOri });
+                            playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                            useEditorStore.getState().addToast(`Preview switched to ${newOri === 'vertical' ? 'Wall' : 'Floor'} plane`);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold transition-all"
+                          title="Switch between Floor and Wall plane simulation"
+                        >
+                          {settings.surfaceOrientation === 'vertical' ? 'Wall' : 'Floor'}
+                        </button>
+
+                        {/* Metric Dimensions Toggle */}
+                        <button
+                          onClick={() => {
+                            useEditorStore.getState().toggleSurfaceDimensionOverlay();
+                            playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                          }}
+                          className={`p-1 rounded-lg text-[9px] font-bold transition-all border ${
+                            useEditorStore.getState().surfaceDimensionOverlayEnabled 
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' 
+                              : 'bg-white/5 text-gray-400 border-transparent hover:bg-white/10'
+                          }`}
+                          title="Toggle 3D Metric Dimensions"
+                        >
+                          <Ruler size={11} />
+                        </button>
+
+                        {/* Reset Anchor Button */}
+                        <button
+                          onClick={() => {
+                            const target = Object.values(objects).find(o => o.type === 'imageTarget' || o.properties?.targetType === 'surface');
+                            if (target) {
+                              useEditorStore.getState().updateObject(target.id, { position: [0, 0, 0] });
+                              playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                              useEditorStore.getState().addToast('Reset 3D anchor to origin');
+                            }
+                          }}
+                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-all"
+                          title="Center anchor to surface origin"
+                        >
+                          <RefreshCw size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-amber-950/90 border border-amber-500/40 px-3.5 py-2 rounded-2xl flex items-center gap-2.5 shadow-2xl backdrop-blur-xl">
+                      <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                      <div className="flex flex-col text-left">
+                        <span className="text-[10px] font-extrabold text-amber-400 uppercase tracking-widest font-mono">Detecting Ground Plane</span>
+                        <span className="text-[8px] text-amber-300/80 font-medium">Point slowly at flat surfaces or floor</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Face Tracking Biometric HUD status in Preview Mode */}
+              {settings.trackingMode === 'face' && (
+                <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 pointer-events-auto select-none w-full max-w-[320px]">
+                  {trackingStable ? (
+                    <div className="bg-purple-950/95 border border-purple-500/40 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-2 shadow-2xl backdrop-blur-xl w-full">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-purple-400 animate-ping shrink-0" />
+                        <div className="flex flex-col text-left">
+                          <span className="text-[10px] font-extrabold text-purple-400 uppercase tracking-widest font-mono">Face Locked</span>
+                          <span className="text-[8px] text-purple-300/80 font-medium">468-Pt Landmark Mesh • {(settings.faceAnchor || 'head').toUpperCase()}</span>
+                        </div>
+                      </div>
+                      
+                      {/* Quick Interactive Face Preview Actions */}
+                      <div className="flex items-center gap-1">
+                        {/* Face Mesh Toggle */}
+                        <button
+                          onClick={() => {
+                            const cur = settings.showFaceMesh !== false;
+                            useEditorStore.getState().updateSettings({ showFaceMesh: !cur });
+                            playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                            useEditorStore.getState().addToast(`Face mesh guide ${!cur ? 'Visible' : 'Hidden'}`);
+                          }}
+                          className={`p-1 rounded-lg text-[9px] font-bold transition-all border ${
+                            settings.showFaceMesh !== false 
+                              ? 'bg-purple-500/20 text-purple-300 border-purple-500/40' 
+                              : 'bg-white/5 text-gray-400 border-transparent hover:bg-white/10'
+                          }`}
+                          title="Toggle Face Mesh Guide"
+                        >
+                          <GridIcon size={11} />
+                        </button>
+
+                        {/* Head Motion Simulation Toggle */}
+                        <button
+                          onClick={() => {
+                            useEditorStore.getState().toggleFaceMotionSim();
+                            playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                          }}
+                          className={`p-1 rounded-lg text-[9px] font-bold transition-all border ${
+                            useEditorStore.getState().faceMotionSimEnabled
+                              ? 'bg-amber-500/25 text-amber-300 border-amber-500/50' 
+                              : 'bg-white/5 text-gray-400 border-transparent hover:bg-white/10'
+                          }`}
+                          title="Toggle Simulated Head Movement & Sway"
+                        >
+                          <Play size={11} className={useEditorStore.getState().faceMotionSimEnabled ? 'fill-current text-amber-400' : ''} />
+                        </button>
+
+                        {/* Recenter Tracking */}
+                        <button
+                          onClick={() => {
+                            resetTracking();
+                            playCachedAudio('/sounds/ui/click_soft.wav', false, 0.4);
+                          }}
+                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-all"
+                          title="Recenter facial landmarks"
+                        >
+                          <RefreshCw size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-purple-950/90 border border-purple-500/40 px-3.5 py-2 rounded-2xl flex items-center gap-2.5 shadow-2xl backdrop-blur-xl">
+                      <div className="w-2 h-2 rounded-full bg-purple-400 animate-pulse shrink-0" />
+                      <div className="flex flex-col text-left">
+                        <span className="text-[10px] font-extrabold text-purple-400 uppercase tracking-widest font-mono">Calibrating Face Mesh</span>
+                        <span className="text-[8px] text-purple-300/80 font-medium">Position your face clearly inside the camera frame</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Middle top alignment tracking indicator banner */}
               <div className="flex justify-center mt-3 select-none">
                 <div className={`px-3.5 py-1 rounded-full border text-[9px] uppercase tracking-widest font-mono font-bold flex items-center gap-1.5 shadow-md backdrop-blur-md transition-all duration-300 ${
@@ -7257,16 +7692,29 @@ export function Viewport() {
               {/* Scanning neon horizontal sweeping laser (only when tracking is active but not locked) */}
               {!trackingStable && (
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                  {/* Neon laser line */}
-                  <div className="absolute left-6 right-6 h-0.5 bg-cyan-400/80 shadow-[0_0_12px_#22d3ee] animate-scan-laser rounded-full" />
-                  {/* Reticle brackets */}
-                  <div className="w-44 h-44 border border-cyan-500/20 relative rounded-2xl flex items-center justify-center animate-pulse">
-                    <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-cyan-400 rounded-tl-lg" />
-                    <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-cyan-400 rounded-tr-lg" />
-                    <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-cyan-400 rounded-bl-lg" />
-                    <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-cyan-400 rounded-br-lg" />
-                    <Sparkles className="text-cyan-400/40 animate-spin" size={24} style={{ animationDuration: '6s' }} />
-                  </div>
+                  {settings.trackingMode === 'face' ? (
+                    <div className="relative w-48 h-60 border-2 border-purple-500/40 rounded-[80px] flex items-center justify-center animate-pulse bg-purple-950/10">
+                      <div className="absolute top-2 left-6 w-5 h-5 border-t-2 border-l-2 border-cyan-400 rounded-tl-lg" />
+                      <div className="absolute top-2 right-6 w-5 h-5 border-t-2 border-r-2 border-cyan-400 rounded-tr-lg" />
+                      <div className="absolute bottom-2 left-6 w-5 h-5 border-b-2 border-l-2 border-cyan-400 rounded-bl-lg" />
+                      <div className="absolute bottom-2 right-6 w-5 h-5 border-b-2 border-r-2 border-cyan-400 rounded-br-lg" />
+                      <div className="absolute left-4 right-4 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_12px_#22d3ee] animate-scan-laser rounded-full" />
+                      <Smile size={32} className="text-purple-400/40 animate-pulse" />
+                    </div>
+                  ) : (
+                    <>
+                      {/* Neon laser line */}
+                      <div className="absolute left-6 right-6 h-0.5 bg-cyan-400/80 shadow-[0_0_12px_#22d3ee] animate-scan-laser rounded-full" />
+                      {/* Reticle brackets */}
+                      <div className="w-44 h-44 border border-cyan-500/20 relative rounded-2xl flex items-center justify-center animate-pulse">
+                        <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-cyan-400 rounded-tl-lg" />
+                        <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-cyan-400 rounded-tr-lg" />
+                        <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-cyan-400 rounded-bl-lg" />
+                        <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-cyan-400 rounded-br-lg" />
+                        <Sparkles className="text-cyan-400/40 animate-spin" size={24} style={{ animationDuration: '6s' }} />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -7425,7 +7873,9 @@ export function Viewport() {
           <Canvas 
             camera={{ position: [0, -4, 4], fov: 50, up: [0, 0, 1] }}
             onPointerMissed={handlePointerMissed}
-            gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true }}
+            dpr={[1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
+            performance={{ min: 0.5, max: 1.0 }}
+            gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true, failIfMajorPerformanceCaveat: false }}
             onCreated={({ gl }) => {
               gl.domElement.addEventListener('webglcontextlost', (e) => {
                 e.preventDefault();
@@ -7456,39 +7906,76 @@ export function Viewport() {
             <SceneRefCapturer sceneRef={sceneRef} />
             <AutoSceneLightingEngine />
             <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={orbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
-            <Grid 
-              position={[0, 0, -0.01]} 
-              args={[100, 100]} 
-              cellSize={1} 
-              cellThickness={1} 
-              cellColor="#333338" 
-              sectionSize={5} 
-              sectionThickness={1.5} 
-              sectionColor="#555562" 
-              fadeDistance={40} 
-              fadeStrength={1} 
-              rotation={[Math.PI / 2, 0, 0]}
-            />
+            {!isPreviewMode && (
+              <Grid 
+                position={[0, 0, -0.01]} 
+                args={[100, 100]} 
+                cellSize={1} 
+                cellThickness={1} 
+                cellColor="#333338" 
+                sectionSize={5} 
+                sectionThickness={1.5} 
+                sectionColor="#555562" 
+                fadeDistance={40} 
+                fadeStrength={1} 
+                rotation={[Math.PI / 2, 0, 0]}
+              />
+            )}
+
+            {isPreviewMode && settings.trackingMode === 'surface' && trackingStable && (
+              <group position={[0, 0, 0.01]}>
+                {/* Outer holographic ring */}
+                <mesh>
+                  <ringGeometry args={[0.45, 0.48, 64]} />
+                  <meshBasicMaterial color="#10b981" transparent opacity={0.8} side={THREE.DoubleSide} />
+                </mesh>
+                {/* Inner translucent disk */}
+                <mesh>
+                  <ringGeometry args={[0, 0.43, 64]} />
+                  <meshBasicMaterial color="#10b981" transparent opacity={0.15} side={THREE.DoubleSide} />
+                </mesh>
+                {/* Compass ticks */}
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <group key={i} rotation={[0, 0, (i * Math.PI) / 2]}>
+                    <mesh position={[0, 0.52, 0]}>
+                      <planeGeometry args={[0.02, 0.1]} />
+                      <meshBasicMaterial color="#10b981" side={THREE.DoubleSide} />
+                    </mesh>
+                  </group>
+                ))}
+              </group>
+            )}
 
             {rootObjects.map(id => (
               <MemoizedObjectRenderer key={id} id={id} />
             ))}
 
-            <TransformController orbitControlsRef={orbitControlsRef} activeAxisView={activeAxisView} />
-            <SelectionHighlight3D />
-            <ScaleSnapGridVisualizer />
+            {editorMode === 'casual' ? (
+              <>
+                <CasualGizmo orbitControlsRef={orbitControlsRef} />
+                <CasualGlowContainer />
+              </>
+            ) : (
+              <>
+                <TransformController orbitControlsRef={orbitControlsRef} activeAxisView={activeAxisView} />
+                <SelectionHighlight3D />
+                <ScaleSnapGridVisualizer />
+              </>
+            )}
             <ProjectedPositionsUpdater />
             <ThumbnailCapturer />
 
-            <GizmoHelper 
-              alignment="top-right" 
-              margin={[
-                typeof window !== 'undefined' && window.innerWidth < 768 ? 55 : 70, 
-                typeof window !== 'undefined' && window.innerWidth < 768 ? 140 : 75
-              ]}
-            >
-              <ZUpGizmoViewport onSelectAxisView={handleSelectAxisView} />
-            </GizmoHelper>
+            {!isPreviewMode && (
+              <GizmoHelper 
+                alignment="top-right" 
+                margin={[
+                  typeof window !== 'undefined' && window.innerWidth < 768 ? 55 : 70, 
+                  typeof window !== 'undefined' && window.innerWidth < 768 ? 140 : 75
+                ]}
+              >
+                <ZUpGizmoViewport onSelectAxisView={handleSelectAxisView} />
+              </GizmoHelper>
+            )}
 
             <OrbitControls 
               ref={orbitControlsRef} 
@@ -8224,6 +8711,12 @@ export function Viewport() {
           </div>
         </div>
       )}
+
+      {/* Surface Experience Floating Controls (Editor HUD) */}
+      {!isPreviewMode && <SurfaceExperienceHUD />}
+
+      {/* Face Experience Floating Controls (Editor HUD) */}
+      {!isPreviewMode && <FaceExperienceHUD />}
 
       {/* Transparent, Non-Distracting Transform HUD Callout */}
       <TransformHUDCallout />

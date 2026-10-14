@@ -50,8 +50,9 @@ export async function exportSceneToGLB(
           side: obj.properties.doubleSided ? THREE.DoubleSide : THREE.FrontSide
         });
 
-        if (obj.type === 'model' && obj.properties.url && obj.properties.url.startsWith('primitive:')) {
-          const prim = obj.properties.url.replace('primitive:', '').toLowerCase();
+        const modelUrl = obj.properties.url || obj.properties.modelUrl || '';
+        if (obj.type === 'model' && modelUrl.startsWith('primitive:')) {
+          const prim = modelUrl.replace('primitive:', '').toLowerCase();
           switch (prim) {
             case 'sphere': node = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 32), material); break;
             case 'cube': case 'box': node = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); break;

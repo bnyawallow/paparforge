@@ -33,8 +33,14 @@ export class PivotNormalizationService {
     }
   }
 
-  static normalizePivot(object: THREE.Object3D): void {
+  static normalizePivot(object: THREE.Object3D, isOriginallyZUp: boolean = false): void {
     if (!object || object.userData?.__pivotNormalized) return;
+
+    // For originally Z-up assets, retain native authored pivot without translating child transforms
+    if (isOriginallyZUp) {
+      object.userData.__pivotNormalized = true;
+      return;
+    }
 
     // 1. Force world matrix update so we get accurate bounding box calculations
     object.updateMatrixWorld(true);
@@ -100,13 +106,23 @@ export class PivotNormalizationService {
    * Standard glTF coordinate system is Y-up (+Y is up, +Z is forward/out).
    * ARForge conventions mandate that all 3D assets are instantiated Z-up (+Z is up, XY is the target surface).
    * 
+   * When an asset is originally authored in Z-up orientation (isOriginallyZUp = true):
+   * It is instantiated as-is with rotation (0,0,0) and NO transform changes to prevent distortion.
+   * 
    * When billboard is active (billboard=true or lookAtCamera=true):
    * Billboard objects face the camera using Three.js lookAt with up=(0,0,1).
-   * This reconciliation ensures billboard models orient upright and face the camera without 90-degree tilting,
-   * fixing the previous inconsistency between glTF models and 2D/3D billboard objects (text, images, icons).
    */
-  static reconcileGLTFZUpOrientation(object: THREE.Object3D, isBillboard: boolean = false): void {
+  static reconcileGLTFZUpOrientation(object: THREE.Object3D, isBillboard: boolean = false, isOriginallyZUp: boolean = false): void {
     if (!object) return;
+
+    if (isOriginallyZUp) {
+      // Originally Z-up assets are instantiated directly with 0 rotation and no transform modifications
+      object.rotation.set(0, 0, 0);
+      object.userData.__zUpOrientation = 'originally-z-up';
+      object.updateMatrix();
+      object.updateMatrixWorld(true);
+      return;
+    }
 
     const targetMode = isBillboard ? 'billboard' : 'z-up';
     if (object.userData?.__zUpOrientation === targetMode) return;
@@ -135,7 +151,7 @@ export class PivotNormalizationService {
  * Standalone reconciliation function for the editor's model loader.
  * Ensures any glTF model's root object is normalized to Z-up orientation immediately upon instantiation.
  */
-export function reconcileModelLoaderZUp(rootObject: THREE.Object3D, isBillboard: boolean = false): void {
-  PivotNormalizationService.reconcileGLTFZUpOrientation(rootObject, isBillboard);
+export function reconcileModelLoaderZUp(rootObject: THREE.Object3D, isBillboard: boolean = false, isOriginallyZUp: boolean = false): void {
+  PivotNormalizationService.reconcileGLTFZUpOrientation(rootObject, isBillboard, isOriginallyZUp);
 }
 

@@ -4748,6 +4748,143 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           </InspectorSection>
         )}
 
+        {/* Entrance & Exit Transitions Section */}
+        {obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
+          <InspectorSection
+            title={
+              <div className="flex items-center justify-between w-full pr-1">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles size={11} className="text-emerald-400" />
+                  Entrance & Exit Transitions
+                </span>
+                {(obj.properties.entranceAnimation && obj.properties.entranceAnimation !== 'none') || (obj.properties.exitAnimation && obj.properties.exitAnimation !== 'none') ? (
+                  <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase font-semibold animate-pulse">
+                    Active
+                  </span>
+                ) : null}
+              </div>
+            }
+            defaultOpen={Boolean(obj.properties.entranceAnimation && obj.properties.entranceAnimation !== 'none')}
+          >
+            <div className="flex flex-col gap-4">
+              {/* Entrance Animation Configuration */}
+              <div className="flex flex-col gap-2.5 p-2 rounded-lg bg-[#0E0E0E] border border-[#222]">
+                <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                  🎬 Entrance Transition
+                </span>
+                
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[8px] text-gray-400 font-mono uppercase">Animation</label>
+                    <select
+                      value={obj.properties.entranceAnimation || 'none'}
+                      onChange={(e) => handlePropertyChange('entranceAnimation', e.target.value)}
+                      className="bg-[#141414] text-[10px] p-1.5 rounded border border-[#222] text-white focus:border-emerald-500 outline-none cursor-pointer"
+                    >
+                      <option value="none">None (Instant)</option>
+                      <option value="fade">Fade In</option>
+                      <option value="zoom">Zoom / Scale Up</option>
+                      <option value="bounce">Elastic Bounce</option>
+                      <option value="spin">Spin & Scale In</option>
+                      <option value="slide">Slide Up & Fade</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[8px] text-gray-400 font-mono uppercase">Trigger Event</label>
+                    <select
+                      value={obj.properties.entranceTrigger || 'auto'}
+                      onChange={(e) => handlePropertyChange('entranceTrigger', e.target.value)}
+                      className="bg-[#141414] text-[10px] p-1.5 rounded border border-[#222] text-white focus:border-emerald-500 outline-none cursor-pointer"
+                    >
+                      <option value="auto">🚀 Auto (On Found)</option>
+                      <option value="onTargetFound">🎯 Target Found</option>
+                      <option value="onARSessionStart">🖥️ Session Start</option>
+                      <option value="onSurfacePlaced">📍 Surface Placed</option>
+                      <option value="onInteract">🖐️ Interactive Tap</option>
+                    </select>
+                  </div>
+                </div>
+
+                {obj.properties.entranceAnimation && obj.properties.entranceAnimation !== 'none' && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[9px]">
+                      <span className="text-gray-400">Duration</span>
+                      <span className="text-emerald-400 font-mono">{obj.properties.entranceDuration ?? 1000}ms</span>
+                    </div>
+                    <input 
+                      type="range"
+                      min="200"
+                      max="5000"
+                      step="100"
+                      value={obj.properties.entranceDuration ?? 1000}
+                      onChange={(e) => handlePropertyChange('entranceDuration', parseInt(e.target.value))}
+                      className="accent-emerald-500 w-full h-1 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Exit Animation Configuration */}
+              <div className="flex flex-col gap-2.5 p-2 rounded-lg bg-[#0E0E0E] border border-[#222]">
+                <span className="text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center gap-1">
+                  🎬 Exit Transition
+                </span>
+                
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[8px] text-gray-400 font-mono uppercase">Animation</label>
+                    <select
+                      value={obj.properties.exitAnimation || 'none'}
+                      onChange={(e) => handlePropertyChange('exitAnimation', e.target.value)}
+                      className="bg-[#141414] text-[10px] p-1.5 rounded border border-[#222] text-white focus:border-red-500 outline-none cursor-pointer"
+                    >
+                      <option value="none">None (Instant)</option>
+                      <option value="fade">Fade Out</option>
+                      <option value="zoom">Zoom / Scale Down</option>
+                      <option value="bounce">Elastic Shrink</option>
+                      <option value="spin">Spin & Shrink Out</option>
+                      <option value="slide">Slide Down & Fade</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[8px] text-gray-400 font-mono uppercase">Trigger Event</label>
+                    <select
+                      value={obj.properties.exitTrigger || 'auto'}
+                      onChange={(e) => handlePropertyChange('exitTrigger', e.target.value)}
+                      className="bg-[#141414] text-[10px] p-1.5 rounded border border-[#222] text-white focus:border-red-500 outline-none cursor-pointer"
+                    >
+                      <option value="auto">🚀 Auto (On Lost)</option>
+                      <option value="onTargetLost">🎯 Target Lost</option>
+                      <option value="onARSessionEnd">🖥️ Session Ended</option>
+                      <option value="onInteract">🖐️ Interactive Tap</option>
+                    </select>
+                  </div>
+                </div>
+
+                {obj.properties.exitAnimation && obj.properties.exitAnimation !== 'none' && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[9px]">
+                      <span className="text-gray-400">Duration</span>
+                      <span className="text-red-400 font-mono">{obj.properties.exitDuration ?? 1000}ms</span>
+                    </div>
+                    <input 
+                      type="range"
+                      min="200"
+                      max="5000"
+                      step="100"
+                      value={obj.properties.exitDuration ?? 1000}
+                      onChange={(e) => handlePropertyChange('exitDuration', parseInt(e.target.value))}
+                      className="accent-red-500 w-full h-1 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </InspectorSection>
+        )}
+
         {/* States Section */}
         {obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio' && (
           <InspectorSection
@@ -5210,6 +5347,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                                           </optgroup>
                                           <optgroup label="3D Animation & States">
                                             <option value="transition">🔄 Transition State</option>
+                                            <option value="triggerEntrance">✨ Trigger Entrance Animation</option>
+                                            <option value="triggerExit">💨 Trigger Exit Animation</option>
                                             <option value="playAnimation">🎬 Play 3D Animation Track</option>
                                             <option value="pauseAnimation">⏸ Pause 3D Animation Track</option>
                                             <option value="stopAnimation">⏹ Stop 3D Animation Track</option>
@@ -6922,17 +7061,21 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
               </div>
             )}
 
-            {/* --- 3. PHOTO BILLBOARD (IMAGE) SECTION --- */}
-            {obj.type === 'image' && (
+            {/* --- 3. PHOTO BILLBOARD / 3D TEXTURE PLANE SECTION --- */}
+            {(obj.type === 'image' || obj.type === 'plane') && (
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <MediaAssetPicker 
-                    value={obj.properties.textureUrl || ''}
-                    onChange={(url) => handlePropertyChange('textureUrl', url)}
+                    value={obj.properties.textureUrl || obj.properties.imageUrl || obj.properties.url || ''}
+                    onChange={(url) => {
+                      handlePropertyChange('textureUrl', url);
+                      handlePropertyChange('imageUrl', url);
+                      handlePropertyChange('url', url);
+                    }}
                     type="image"
                     accept="image/*"
                     placeholder="Paste Image URL (PNG/JPG)..."
-                    label="Image URL Source"
+                    label="2D Image / Texture Source"
                   />
                 </div>
 
@@ -6941,11 +7084,11 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   <div className="relative w-full h-24 rounded-lg bg-[#080808] border border-[#222] overflow-hidden flex items-center justify-center group shadow-inner">
                     <div className="absolute inset-0 bg-[radial-gradient(#222_1px,transparent_1px)] [background-size:12px_12px] opacity-40" />
                     
-                    {obj.properties.textureUrl ? (
+                    {(obj.properties.textureUrl || obj.properties.imageUrl || obj.properties.url) ? (
                       <div className="relative w-full h-full flex items-center justify-center z-10 p-2">
                         <img 
-                          src={obj.properties.textureUrl} 
-                          alt="Billboard Texture Preview" 
+                          src={obj.properties.textureUrl || obj.properties.imageUrl || obj.properties.url} 
+                          alt="3D Texture Plane Preview" 
                           className="max-h-full max-w-full object-contain rounded shadow-lg border border-white/10 group-hover:scale-105 transition-transform duration-200"
                         />
                       </div>
@@ -6954,23 +7097,104 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                         <div className="w-10 h-10 rounded-lg bg-[#111] border border-[#222] flex items-center justify-center text-gray-500 mb-1">
                           <ImageIcon size={20} />
                         </div>
-                        <span className="text-[9px] font-semibold text-gray-400">No Image Loaded</span>
-                        <span className="text-[8px] text-gray-600">Enter a URL or upload a file</span>
+                        <span className="text-[9px] font-semibold text-gray-400">No Texture Loaded</span>
+                        <span className="text-[8px] text-gray-600">Enter a URL or pick a preset</span>
                       </div>
                     )}
                   </div>
                 </div>
 
+                {/* Surface Alignment & Plane Orientation Presets */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-[#222]">
+                  <label className="text-[10px] text-cyan-400 font-bold tracking-wider flex items-center justify-between">
+                    <span>SURFACE ALIGNMENT & ORIENTATION</span>
+                  </label>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      title="Align flat on Floor/Ground surface (Z-Up [0,0,0])"
+                      onClick={() => {
+                        handlePropertyChange('surfaceAlignment', 'ground');
+                        updateObject(obj.id, { rotation: [0, 0, obj.rotation[2] || 0] });
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[9px] font-bold border transition-all flex flex-col items-center gap-0.5 cursor-pointer ${
+                        (obj.properties.surfaceAlignment === 'ground' || (obj.rotation[0] === 0 && obj.rotation[1] === 0))
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                          : 'bg-[#15151A] text-gray-400 hover:text-white border-[#222]'
+                      }`}
+                    >
+                      <Layers size={12} />
+                      <span>Floor Plane</span>
+                    </button>
+
+                    <button
+                      title="Align upright as Wall surface ([90,0,0])"
+                      onClick={() => {
+                        handlePropertyChange('surfaceAlignment', 'wall');
+                        updateObject(obj.id, { rotation: [90, 0, obj.rotation[2] || 0] });
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[9px] font-bold border transition-all flex flex-col items-center gap-0.5 cursor-pointer ${
+                        (obj.properties.surfaceAlignment === 'wall' || obj.rotation[0] === 90)
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                          : 'bg-[#15151A] text-gray-400 hover:text-white border-[#222]'
+                      }`}
+                    >
+                      <Box size={12} />
+                      <span>Wall Plane</span>
+                    </button>
+
+                    <button
+                      title="Billboard mode: always faces active camera"
+                      onClick={() => {
+                        const nextB = !(obj.properties.billboard ?? false);
+                        handlePropertyChange('billboard', nextB);
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[9px] font-bold border transition-all flex flex-col items-center gap-0.5 cursor-pointer ${
+                        obj.properties.billboard
+                          ? 'bg-purple-500/20 text-purple-300 border-purple-500/40 shadow-sm'
+                          : 'bg-[#15151A] text-gray-400 hover:text-white border-[#222]'
+                      }`}
+                    >
+                      <Eye size={12} />
+                      <span>Billboard</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 mt-1">
+                    <button
+                      onClick={() => {
+                        updateObject(obj.id, { position: [obj.position[0], obj.position[1], 0] });
+                        addToast("Snapped texture plane to Ground (Z=0)");
+                      }}
+                      className="py-1 px-2 rounded bg-[#1A1A22] hover:bg-[#22222E] text-[9px] text-gray-300 font-bold border border-white/5 transition-colors cursor-pointer"
+                    >
+                      Snap Ground Z=0
+                    </button>
+                    <button
+                      onClick={() => {
+                        updateObject(obj.id, { position: [0, 0, 0], rotation: [0, 0, 0] });
+                        addToast("Reset texture plane to Origin [0,0,0]");
+                      }}
+                      className="py-1 px-2 rounded bg-[#1A1A22] hover:bg-[#22222E] text-[9px] text-gray-300 font-bold border border-white/5 transition-colors cursor-pointer"
+                    >
+                      Reset Origin
+                    </button>
+                  </div>
+                </div>
+
                 <TextureThumbnailGrid
-                  value={obj.properties.textureUrl || ''}
-                  onChange={(url) => handlePropertyChange('textureUrl', url)}
+                  value={obj.properties.textureUrl || obj.properties.imageUrl || ''}
+                  onChange={(url) => {
+                    handlePropertyChange('textureUrl', url);
+                    handlePropertyChange('imageUrl', url);
+                  }}
                   presets={MEDIA_PRESETS['image']}
                   label="Quick Preset & Custom Textures"
                 />
 
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[10px]">
-                    <span className="text-[#666]">Opacity</span>
+                    <span className="text-[#666]">Opacity & Transparency</span>
                     <span className="text-gray-400 font-mono">{(obj.properties.opacity ?? 1.0).toFixed(2)}</span>
                   </div>
                   <input 
@@ -6985,6 +7209,16 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                 </div>
 
                 <div className="flex items-center justify-between text-xs mt-1 border-t border-[#222] pt-2.5">
+                  <span className="text-[#666]">Double Sided Rendering</span>
+                  <input 
+                    type="checkbox" 
+                    checked={obj.properties.doubleSided ?? true}
+                    onChange={(e) => handlePropertyChange('doubleSided', e.target.checked)}
+                    className="accent-blue-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs mt-0.5">
                   <span className="text-[#666]">Wireframe Mode</span>
                   <input 
                     type="checkbox" 
@@ -9459,6 +9693,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                           { id: 'leftEye', name: 'Left Eye', icon: '👁️' },
                           { id: 'rightEye', name: 'Right Eye', icon: '👁️' },
                           { id: 'mouth', name: 'Mouth / Lips', icon: '👄' },
+                          { id: 'leftEar', name: 'Left Ear (Audio/Piercing)', icon: '👂' },
+                          { id: 'rightEar', name: 'Right Ear (Audio/Piercing)', icon: '👂' },
                         ].map(item => {
                           const activeAnchor = settings.faceAnchor || 'head';
                           const isSelected = activeAnchor === item.id;

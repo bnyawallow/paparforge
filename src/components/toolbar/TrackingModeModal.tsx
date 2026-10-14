@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Image, Smile, Check, Info, Sliders, Layers, Sparkles, User, HelpCircle, Shield, Eye } from 'lucide-react';
+import { X, Image, Smile, Check, Info, Sliders, Layers, Sparkles, User, HelpCircle, Shield, Eye, Globe, Grid } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { GlassModal } from '../ui/HudComponents';
 import { PrintMediaPresetPicker } from '../ui/PrintMediaPresetPicker';
@@ -18,8 +18,8 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
     addToast
   } = useEditorStore();
 
-  const [activeMode, setActiveMode] = useState<'image' | 'face' | 'surface'>(
-    settings.trackingMode === 'face' ? 'face' : settings.trackingMode === 'surface' ? 'surface' : 'image'
+  const [activeMode, setActiveMode] = useState<'image' | 'face' | 'surface' | 'world'>(
+    settings.trackingMode === 'world' ? 'world' : settings.trackingMode === 'face' ? 'face' : settings.trackingMode === 'surface' ? 'surface' : 'image'
   );
   const [faceAnchor, setFaceAnchor] = useState<string>(settings.faceAnchor || 'head');
   const [showFaceMesh, setShowFaceMesh] = useState<boolean>(settings.showFaceMesh || false);
@@ -29,6 +29,10 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
   const [surfaceReticleStyle, setSurfaceReticleStyle] = useState<'modern_ring' | 'cyber_brackets' | 'minimal_dot' | 'crosshair'>((settings.surfaceReticleStyle as any) || 'modern_ring');
   const [surfaceGridSize, setSurfaceGridSize] = useState<number>(settings.surfaceGridSize || 2);
   const [surfaceShowGrid, setSurfaceShowGrid] = useState<boolean>(settings.surfaceShowGrid ?? true);
+
+  const [worldGroundOffset, setWorldGroundOffset] = useState<number>(settings.worldGroundOffset ?? 0);
+  const [worldShowGrid, setWorldShowGrid] = useState<boolean>(settings.worldShowGrid ?? true);
+  const [worldLightEstimation, setWorldLightEstimation] = useState<boolean>(settings.worldLightEstimation ?? true);
 
   // Find image target object for physical width & compilation parameters
   const imageTarget = Object.values(objects).find(o => o.type === 'imageTarget');
@@ -48,6 +52,9 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
       surfaceReticleStyle,
       surfaceGridSize,
       surfaceShowGrid,
+      worldGroundOffset,
+      worldShowGrid,
+      worldLightEstimation,
     });
 
     // 2. Update physical width on image target object if in image mode
@@ -71,7 +78,7 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
     }, 50);
   };
 
-  const handleSelectMode = (mode: 'image' | 'face' | 'surface') => {
+  const handleSelectMode = (mode: 'image' | 'face' | 'surface' | 'world') => {
     setActiveMode(mode);
   };
 
@@ -101,7 +108,7 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
       <form onSubmit={handleSave} className="p-5 space-y-5">
 
         {/* Mode Selector Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           
           {/* Image Target Tracking Card */}
           <div
@@ -184,6 +191,34 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
             </div>
             <div className="mt-2 pt-2 border-t border-white/5 flex items-center gap-1.5 text-[9px] text-emerald-400 font-mono font-bold">
               <span>WebXR Surface</span>
+            </div>
+          </div>
+
+          {/* World AR Tracking Card */}
+          <div
+            onClick={() => handleSelectMode('world')}
+            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer relative flex flex-col justify-between ${
+              activeMode === 'world'
+                ? 'bg-cyan-950/20 border-cyan-500 shadow-[0_0_20px_rgba(6,182,212,0.15)]'
+                : 'bg-[#181818] border-[#282828] hover:border-[#383838] opacity-75 hover:opacity-100'
+            }`}
+          >
+            {activeMode === 'world' && (
+              <div className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-cyan-500 text-white flex items-center justify-center">
+                <Check size={12} className="stroke-[3]" />
+              </div>
+            )}
+            <div>
+              <div className="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center mb-2">
+                <Globe size={18} />
+              </div>
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">World AR</h3>
+              <p className="text-[10px] text-[#888] leading-relaxed">
+                Place content directly into real-world 6DOF spatial coordinates with metric grid elevation.
+              </p>
+            </div>
+            <div className="mt-2 pt-2 border-t border-white/5 flex items-center gap-1.5 text-[9px] text-cyan-400 font-mono font-bold">
+              <span>WebXR 6DOF</span>
             </div>
           </div>
 
@@ -289,6 +324,80 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
               </button>
             </div>
           </div>
+        ) : activeMode === 'world' ? (
+          <div className="p-4 bg-[#181818] rounded-xl border border-[#282828] space-y-4 animate-in fade-in duration-200">
+            <div className="flex items-center justify-between pb-2 border-b border-[#252525]">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                <Globe size={14} />
+                World Spatial 6DOF AR Options
+              </h4>
+              <span className="text-[10px] font-mono text-[#666]">Spatial Coordinates Snapping</span>
+            </div>
+
+            {/* World Ground Height Elevation Offset */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center text-xs">
+                <label className="font-semibold text-[#888]">Ground Height Offset (Elevation)</label>
+                <span className="font-mono text-cyan-400 font-bold">{worldGroundOffset.toFixed(2)} m</span>
+              </div>
+              <input
+                type="range"
+                min="-2.0"
+                max="2.0"
+                step="0.05"
+                value={worldGroundOffset}
+                onChange={(e) => setWorldGroundOffset(parseFloat(e.target.value))}
+                className="w-full accent-cyan-500 cursor-pointer h-1.5 bg-neutral-900 rounded-lg appearance-none"
+              />
+              <p className="text-[9px] text-gray-500 leading-relaxed">
+                Elevate or lower your 3D assets above/below the detected floor level. Useful for floating assets, tabletop displays, or ceiling fixtures.
+              </p>
+            </div>
+
+            {/* Show Grid Toggle */}
+            <div className="pt-2 border-t border-[#252525] flex items-center justify-between">
+              <div className="space-y-0.5">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Grid size={12} className="text-cyan-400" />
+                  Show Spatial Grid Visualizer
+                </span>
+                <p className="text-[9px] text-[#777]">Render tracking reference plane on ground</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorldShowGrid(!worldShowGrid)}
+                className={`px-3 py-1 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                  worldShowGrid
+                    ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400'
+                    : 'bg-[#141414] border-[#2A2A2A] text-gray-500'
+                }`}
+              >
+                {worldShowGrid ? 'Visible' : 'Hidden'}
+              </button>
+            </div>
+
+            {/* Light Estimation Toggle */}
+            <div className="pt-2 border-t border-[#252525] flex items-center justify-between">
+              <div className="space-y-0.5">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Sparkles size={12} className="text-purple-400" />
+                  Enable Environmental Light Estimation
+                </span>
+                <p className="text-[9px] text-[#777]">Dynamically match real-world physical lighting</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorldLightEstimation(!worldLightEstimation)}
+                className={`px-3 py-1 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                  worldLightEstimation
+                    ? 'bg-purple-500/20 border-purple-500 text-purple-400'
+                    : 'bg-[#141414] border-[#2A2A2A] text-gray-500'
+                }`}
+              >
+                {worldLightEstimation ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="p-4 bg-[#181818] rounded-xl border border-[#282828] space-y-4 animate-in fade-in duration-200">
             <div className="flex items-center justify-between pb-2 border-b border-[#252525]">
@@ -314,6 +423,8 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
                   { id: 'leftEye', name: 'Left Eye', icon: '👁️', idx: 'Anchor 33' },
                   { id: 'rightEye', name: 'Right Eye', icon: '👁️', idx: 'Anchor 263' },
                   { id: 'mouth', name: 'Mouth / Lips', icon: '👄', idx: 'Anchor 13' },
+                  { id: 'leftEar', name: 'Left Ear (Audio/Piercing)', icon: '👂', idx: 'Anchor 234' },
+                  { id: 'rightEar', name: 'Right Ear (Audio/Piercing)', icon: '👂', idx: 'Anchor 454' },
                 ].map(item => (
                   <button
                     key={item.id}
@@ -383,6 +494,10 @@ export function TrackingModeModal({ onClose }: TrackingModeModalProps) {
           <span>
             {activeMode === 'face'
               ? 'In Face AR mode, 3D objects automatically track facial expressions and position in live preview and published WebAR links.'
+              : activeMode === 'world'
+              ? 'In World AR mode, 3D assets are placed directly into 6DOF coordinate space relative to the user\'s physical camera position with elevation control.'
+              : activeMode === 'surface'
+              ? 'In Surface AR mode, 3D objects snap onto real-world flat surfaces such as floors or desks with plane raycasting.'
               : 'In Image Target mode, 3D elements lock onto your printed marker image with real-world distance metrics.'
             }
           </span>

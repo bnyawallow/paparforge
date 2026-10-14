@@ -20,7 +20,7 @@ export interface Real3DAsset {
   createObject: (id: string, arTargetWidth?: number) => SceneObject;
 }
 
-export const BASE_ITEM_URL = 'https://raw.githubusercontent.com/pascalorg/editor/main/apps/editor/public/items';
+export const BASE_ITEM_URL = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models';
 export const BASE_KHRONOS_URL = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models';
 export const BASE_MODELVIEWER_URL = 'https://raw.githubusercontent.com/google/model-viewer/master/packages/shared-assets/models';
 
@@ -69,7 +69,7 @@ export function createRealAsset(
         name,
         type: 'model',
         position: [0, 0, 0],
-        rotation: [0, 0, 0],
+        rotation: [0, 0, 0], // Normalized Z-Up orientation in Three.js, registered as 0,0,0 in app
         scale: [1, 1, 1],
         visible: true,
         children: [],

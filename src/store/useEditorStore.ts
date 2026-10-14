@@ -1881,6 +1881,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setTransformApplyMode: (mode) => set({ transformApplyMode: mode }),
   assets: initialAssets,
   copiedObjectData: null,
+  editorMode: (typeof localStorage !== 'undefined' ? (localStorage.getItem('ar_forge_editor_mode') as 'normal' | 'casual') : null) || 'casual',
+  setEditorMode: (mode: 'normal' | 'casual') => {
+    try {
+      localStorage.setItem('ar_forge_editor_mode', mode);
+    } catch (e) {}
+    if (mode === 'casual') {
+      // In casual mode, surface snapping is enabled by default as requested
+      set({ editorMode: mode, surfaceSnapEnabled: true });
+    } else {
+      set({ editorMode: mode });
+    }
+  },
+  toggleEditorMode: () => {
+    const next = get().editorMode === 'casual' ? 'normal' : 'casual';
+    get().setEditorMode(next);
+  },
   isPreviewMode: false,
   liveInteractionsInDesign: false,
   setLiveInteractionsInDesign: (enabled: boolean) => set({ liveInteractionsInDesign: enabled }),
@@ -2223,6 +2239,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   surfaceSnapEnabled: true,
   setSurfaceSnapEnabled: (enabled) => set({ surfaceSnapEnabled: enabled }),
   toggleSurfaceSnap: () => set((state) => ({ surfaceSnapEnabled: !state.surfaceSnapEnabled })),
+  surfaceDimensionOverlayEnabled: false,
+  setSurfaceDimensionOverlayEnabled: (enabled) => set({ surfaceDimensionOverlayEnabled: enabled }),
+  toggleSurfaceDimensionOverlay: () => set((state) => ({ surfaceDimensionOverlayEnabled: !state.surfaceDimensionOverlayEnabled })),
+  faceMotionSimEnabled: false,
+  setFaceMotionSimEnabled: (enabled) => set({ faceMotionSimEnabled: enabled }),
+  toggleFaceMotionSim: () => set((state) => ({ faceMotionSimEnabled: !state.faceMotionSimEnabled })),
   gridSnapEnabled: false,
   gridSnapIncrement: 0.1,
   rotationSnapEnabled: false,
@@ -2563,13 +2585,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
         if (isFaceTarget) {
           const faceAnchorMap: Record<string, [number, number, number]> = {
-            head: [0, 0.2, 0.8],
-            forehead: [0, 0.65, 0.75],
-            nose: [0, -0.15, 0.9],
-            chin: [0, -0.85, 0.6],
-            leftEye: [-0.32, 0.25, 0.8],
-            rightEye: [0.32, 0.25, 0.8],
-            mouth: [0, -0.48, 0.8]
+            head: [0, 0, 0],
+            forehead: [0, 0.05, 0.08],
+            nose: [0, 0.08, 0.0],
+            leftEye: [-0.035, 0.06, 0.03],
+            rightEye: [0.035, 0.06, 0.03],
+            mouth: [0, 0.07, -0.05],
+            chin: [0, 0.04, -0.09],
+            leftEar: [-0.085, 0.01, 0.0],
+            rightEar: [0.085, 0.01, 0.0]
           };
           const activeAnchor = state.settings.faceAnchor || 'head';
           const offset = faceAnchorMap[activeAnchor] || faceAnchorMap.head;
@@ -2577,6 +2601,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           if (targetObj.position[0] === 0 && targetObj.position[1] === 0 && targetObj.position[2] === 0) {
             targetObj.position = [...offset];
           }
+          if (!targetObj.rotation) targetObj.rotation = [0, 0, 0];
         } else if (isSurfaceTarget) {
           // App convention: All 3D assets are instantiated Z-up resting on the surface plane
           if (!targetObj.rotation) targetObj.rotation = [0, 0, 0];
@@ -4725,6 +4750,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           }
         }
       });
+    } else if (trackingMode === 'surface' || trackingMode === 'world') {
+      Object.values(objects).forEach((obj) => {
+        if (obj.type === 'imageTarget') {
+          obj.name = trackingMode === 'world' ? 'World Target' : 'Surface Target';
+          obj.properties = {
+            ...obj.properties,
+            targetType: trackingMode
+          };
+        }
+      });
     }
 
     const initialPhysicalWidth = (trackingOptions as any)?.physicalWidth;
@@ -5462,6 +5497,61 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       future: [],
       hasUnsavedChanges: true,
       toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Snapped ${modifiedCount} object(s) flush to canvas surface (Z=0)` }]
+    };
+  }),
+
+  snapSelectedToFaceAnchor: (targetAnchor?: string) => set((state) => {
+    const anchor = targetAnchor || state.settings?.faceAnchor || 'head';
+    const anchorPositions: Record<string, [number, number, number]> = {
+      head: [0, 0, 0],
+      forehead: [0, 0.05, 0.08],
+      nose: [0, 0.08, 0.0],
+      leftEye: [-0.035, 0.06, 0.03],
+      rightEye: [0.035, 0.06, 0.03],
+      mouth: [0, 0.07, -0.05],
+      chin: [0, 0.04, -0.09],
+      leftEar: [-0.085, 0.01, 0.0],
+      rightEar: [0.085, 0.01, 0.0]
+    };
+
+    const targetPos = anchorPositions[anchor] || anchorPositions.head;
+    const targetIds = state.selectedObjectIds.length > 0 
+      ? state.selectedObjectIds 
+      : (state.selectedObjectId ? [state.selectedObjectId] : []);
+
+    if (targetIds.length === 0) return state;
+
+    const snapshot = createSnapshot(state);
+    let newPast = [...state.past, snapshot];
+    if (newPast.length > 50) newPast = newPast.slice(1);
+
+    const updatedObjects = { ...state.objects };
+    let modifiedCount = 0;
+
+    targetIds.forEach(id => {
+      const obj = updatedObjects[id];
+      if (!obj || obj.locked || obj.type === 'imageTarget' || obj.type === 'hudCanvas') return;
+
+      updatedObjects[id] = {
+        ...obj,
+        position: [targetPos[0], targetPos[1], targetPos[2]]
+      };
+      DirtyNodeTracker.markDirty(id, 'transform');
+      modifiedCount++;
+    });
+
+    if (modifiedCount === 0) return state;
+
+    return {
+      objects: updatedObjects,
+      settings: {
+        ...state.settings,
+        faceAnchor: anchor as any
+      },
+      past: newPast,
+      future: [],
+      hasUnsavedChanges: true,
+      toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Snapped ${modifiedCount} object(s) to face anchor: ${anchor.toUpperCase()}` }]
     };
   }),
 

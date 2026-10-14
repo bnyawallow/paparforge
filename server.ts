@@ -60,6 +60,43 @@ async function startServer() {
     }
   });
 
+  // Preview endpoint to save a temporary preview file for same-origin testing (bypasses Blob URL camera restrictions)
+  app.post("/api/preview", async (req, res) => {
+    try {
+      const { html } = req.body;
+      if (!html) {
+        return res.status(400).json({ error: "Missing html content" });
+      }
+      
+      const previewId = `preview_${Math.random().toString(36).substring(2, 10)}`;
+      const filePath = path.join(paparDir, `${previewId}.html`);
+      
+      await fs.writeFile(filePath, html, "utf-8");
+
+      // Cleanup old preview files to keep disk clean (older than 15 mins)
+      try {
+        const files = await fs.readdir(paparDir);
+        const now = Date.now();
+        for (const file of files) {
+          if (file.startsWith("preview_") && file.endsWith(".html")) {
+            const fPath = path.join(paparDir, file);
+            const stat = await fs.stat(fPath);
+            if (now - stat.mtimeMs > 15 * 60 * 1000) { // 15 mins
+              await fs.unlink(fPath);
+            }
+          }
+        }
+      } catch (cleanErr) {
+        console.warn("Dynamic preview cleanup failed:", cleanErr);
+      }
+
+      res.json({ success: true, url: `/s/${previewId}` });
+    } catch (err) {
+      console.error("Preview endpoint error:", err);
+      res.status(500).json({ error: "Failed to save temporary preview" });
+    }
+  });
+
   // Toggle publish status on disk
   app.post("/api/publish/toggle", async (req, res) => {
     try {

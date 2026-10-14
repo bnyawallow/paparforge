@@ -27,8 +27,12 @@ import {
   Video,
   Building2,
   Car,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Globe
 } from 'lucide-react';
+import { useEditorStore } from '../../store/useEditorStore';
+import { v4 as uuidv4 } from 'uuid';
+import { OFFICIAL_ASSET_CATALOG, createSceneObjectFromCatalogAsset } from '../../lib/assets/catalog';
 import { CategoryTab } from './assetTypes';
 import { AssetCard } from './AssetCard';
 import { SPLINE_3D_ICONS, SplineIconMetadata } from '../viewport/Spline3DIconRenderer';
@@ -219,6 +223,13 @@ export function DiscoverView({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => onNavigateTab('catalog')}
+              className="px-3.5 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl text-xs font-black transition-all shadow-lg shadow-cyan-500/25 flex items-center gap-1.5 cursor-pointer ring-1 ring-cyan-400/30"
+            >
+              <Globe size={14} />
+              <span>Asset Catalog</span>
+            </button>
+            <button
               onClick={() => onNavigateTab('buildings')}
               className="px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer"
             >
@@ -295,6 +306,96 @@ export function DiscoverView({
           </div>
         </section>
       )}
+
+      {/* Featured Asset Catalog Section */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-cyan-500/20 flex items-center justify-center text-cyan-400">
+              <Globe size={14} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-white tracking-wide">Universal Free Asset Catalog</h3>
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  CC0 & CC-BY
+                </span>
+              </div>
+              <p className="text-[10px] text-gray-400">Low-poly & PBR 3D models from Kenney, Quaternius, Poly Haven, Khronos & NASA (Instantiated Z-Up)</p>
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigateTab('catalog')}
+            className="text-xs text-cyan-400 hover:text-cyan-300 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+          >
+            <span>Browse Catalog ({OFFICIAL_ASSET_CATALOG.length})</span>
+            <ArrowRight size={13} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+          {OFFICIAL_ASSET_CATALOG.filter(a => a.featured).slice(0, 6).map((asset) => (
+            <div 
+              key={asset.id}
+              onClick={() => {
+                const store = useEditorStore.getState();
+                const newId = uuidv4();
+                let arTargetWidth = 5.0;
+                const imageTarget = Object.values(store.objects).find(o => o.type === 'imageTarget');
+                if (imageTarget) {
+                  const rawWidth = imageTarget.properties?.physicalWidth || 0.1;
+                  arTargetWidth = rawWidth <= 1 ? rawWidth * 50 : rawWidth;
+                }
+                const newObj = createSceneObjectFromCatalogAsset(asset, newId, arTargetWidth);
+                const parentId = store.selectedObjectId && store.objects[store.selectedObjectId]?.type !== 'hudCanvas'
+                  ? store.selectedObjectId
+                  : (imageTarget ? imageTarget.id : null);
+                newObj.parentId = parentId;
+                store.addObject(newObj, parentId || undefined);
+                store.selectObject(newId);
+                store.addToast(`Added "${asset.name}" (${asset.source}) Z-Up into scene!`);
+              }}
+              className="group relative flex flex-col bg-[#14141A] rounded-xl border border-white/10 hover:border-cyan-500/50 hover:shadow-xl hover:shadow-cyan-500/10 transition-all duration-200 overflow-hidden cursor-pointer active:scale-95"
+            >
+              <div className="relative aspect-square w-full bg-[#0d0d12] overflow-hidden flex items-center justify-center border-b border-white/5">
+                <img
+                  src={asset.thumbnail}
+                  alt={asset.name}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain p-2.5 transition-transform duration-300 group-hover:scale-110 drop-shadow-md"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLElement).style.display = 'none';
+                    const fallback = e.currentTarget.parentElement?.querySelector('.catalog-disc-fallback') as HTMLElement | null;
+                    if (fallback) fallback.style.display = 'flex';
+                  }}
+                />
+                <div className="catalog-disc-fallback hidden w-full h-full flex-col items-center justify-center bg-indigo-950/40 p-2 text-center">
+                  <Box size={24} className="text-cyan-400 mb-1" />
+                </div>
+                <span className="absolute top-1.5 left-1.5 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                  {asset.source}
+                </span>
+                <span className="absolute top-1.5 right-1.5 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/60 text-gray-300 border border-white/10">
+                  {asset.license}
+                </span>
+              </div>
+              <div className="p-2 flex flex-col justify-between flex-1">
+                <div>
+                  <span className="text-[9px] text-gray-400 block truncate">{asset.category}</span>
+                  <h4 className="text-[11px] font-bold text-white truncate group-hover:text-cyan-400 transition-colors" title={asset.name}>
+                    {asset.name}
+                  </h4>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[9px] text-emerald-400 font-mono font-bold">
+                  <span>Z-Up Ready</span>
+                  <span className="text-gray-400 group-hover:text-white transition-colors">Add +</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* 2. YouTube Players & Interactive Media Widgets */}
       <section className="space-y-3">
