@@ -16,6 +16,7 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
+import { useTheme } from '../../lib/theme';
 
 type LogFilter = 'all' | 'info' | 'warning' | 'error';
 
@@ -32,36 +33,38 @@ function formatTime(ts: number): string {
   }
 }
 
-function levelMeta(level: 'info' | 'success' | 'warning' | 'error') {
+function levelMeta(level: 'info' | 'success' | 'warning' | 'error', isLight = false) {
   switch (level) {
     case 'error':
       return {
-        icon: <XCircle size={12} className="text-red-400 shrink-0" />,
-        textClass: 'text-red-300',
+        icon: <XCircle size={12} className={isLight ? 'text-red-600 shrink-0' : 'text-red-400 shrink-0'} />,
+        textClass: isLight ? 'text-red-700' : 'text-red-300',
         label: 'Error',
       };
     case 'warning':
       return {
-        icon: <AlertTriangle size={12} className="text-amber-400 shrink-0" />,
-        textClass: 'text-amber-300',
+        icon: <AlertTriangle size={12} className={isLight ? 'text-amber-600 shrink-0' : 'text-amber-400 shrink-0'} />,
+        textClass: isLight ? 'text-amber-700' : 'text-amber-300',
         label: 'Warning',
       };
     case 'success':
       return {
-        icon: <CheckCircle2 size={12} className="text-emerald-400 shrink-0" />,
-        textClass: 'text-emerald-300',
+        icon: <CheckCircle2 size={12} className={isLight ? 'text-emerald-600 shrink-0' : 'text-emerald-400 shrink-0'} />,
+        textClass: isLight ? 'text-emerald-700' : 'text-emerald-300',
         label: 'OK',
       };
     default:
       return {
-        icon: <Info size={12} className="text-indigo-300 shrink-0" />,
-        textClass: 'text-zinc-300',
+        icon: <Info size={12} className={isLight ? 'text-indigo-600 shrink-0' : 'text-indigo-300 shrink-0'} />,
+        textClass: isLight ? 'text-zinc-700' : 'text-zinc-300',
         label: 'Info',
       };
   }
 }
 
 export const EditorStatusBar: React.FC = () => {
+  const t = useTheme();
+  const isLight = t.isLight;
   const isPreviewMode = useEditorStore((s) => s.isPreviewMode);
   const messageLog = useEditorStore((s) => s.messageLog);
   const unreadAlertCount = useEditorStore((s) => s.unreadAlertCount);
@@ -172,23 +175,23 @@ export const EditorStatusBar: React.FC = () => {
               : `${formatVal(x)} / ${formatVal(y)} / ${formatVal(z)}${unit}`;
 
       return (
-        <div className="flex items-center gap-1.5 min-w-0 text-zinc-100 tabular-nums">
+        <div className={`flex items-center gap-1.5 min-w-0 tabular-nums ${isLight ? 'text-zinc-900' : 'text-zinc-100'}`}>
           {modeIcon}
           <span className="font-semibold capitalize">{mode}</span>
           {rawAxis && (
             <>
-              <span className="text-zinc-600">·</span>
-              <span className="font-mono text-indigo-300">{rawAxis}</span>
+              <span className={isLight ? 'text-zinc-400' : 'text-zinc-600'}>·</span>
+              <span className={`font-mono ${isLight ? 'text-indigo-600' : 'text-indigo-300'}`}>{rawAxis}</span>
             </>
           )}
-          <span className="text-zinc-600">·</span>
-          <span className="text-zinc-400 text-[10px] font-mono hidden sm:inline">{resolvedSpace}</span>
-          <span className="text-zinc-600 hidden sm:inline">·</span>
+          <span className={isLight ? 'text-zinc-400' : 'text-zinc-600'}>·</span>
+          <span className={`text-[10px] font-mono hidden sm:inline ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{resolvedSpace}</span>
+          <span className={`${isLight ? 'text-zinc-400' : 'text-zinc-600'} hidden sm:inline`}>·</span>
           <span className="font-mono truncate">{primaryValue}</span>
           {isSnapped && (
             <>
-              <span className="text-zinc-600 hidden md:inline">·</span>
-              <span className="text-amber-300 text-[10px] font-mono hidden md:inline">
+              <span className={`${isLight ? 'text-zinc-400' : 'text-zinc-600'} hidden md:inline`}>·</span>
+              <span className={`${isLight ? 'text-amber-600' : 'text-amber-300'} text-[10px] font-mono hidden md:inline`}>
                 {snapLabel || 'Snap'}
               </span>
             </>
@@ -199,10 +202,10 @@ export const EditorStatusBar: React.FC = () => {
 
     if (activeTransformAxis) {
       return (
-        <div className="flex items-center gap-1.5 min-w-0 text-zinc-300 tabular-nums">
-          <Move size={12} className="text-indigo-400 shrink-0" />
-          <span className="font-mono text-indigo-300">{activeTransformAxis}</span>
-          <span className="text-zinc-600">·</span>
+        <div className={`flex items-center gap-1.5 min-w-0 tabular-nums ${isLight ? 'text-zinc-700' : 'text-zinc-300'}`}>
+          <Move size={12} className="text-indigo-500 shrink-0" />
+          <span className={`font-mono ${isLight ? 'text-indigo-600' : 'text-indigo-300'}`}>{activeTransformAxis}</span>
+          <span className={isLight ? 'text-zinc-400' : 'text-zinc-600'}>·</span>
           <span className="truncate">
             Drag to transform in {transformSpace} space
           </span>
@@ -224,8 +227,14 @@ export const EditorStatusBar: React.FC = () => {
             className="fixed inset-0 z-30"
             onClick={() => setIsLogOpen(false)}
           />
-          <div className="absolute bottom-full left-0 sm:left-2 right-0 sm:right-auto sm:w-[540px] max-w-full z-40 mb-0 sm:mb-1 rounded-none sm:rounded-xl bg-[#111116]/98 border-t sm:border border-white/12 shadow-2xl shadow-black/80 flex flex-col max-h-[42vh] backdrop-blur-xl">
-            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
+          <div
+            className={`absolute bottom-full left-0 sm:left-2 right-0 sm:right-auto sm:w-[540px] max-w-full z-40 mb-0 sm:mb-1 rounded-none sm:rounded-xl border-t sm:border shadow-2xl flex flex-col max-h-[42vh] backdrop-blur-xl ${
+              isLight
+                ? 'bg-white/98 border-zinc-200 shadow-zinc-900/15'
+                : 'bg-[#111116]/98 border-white/12 shadow-black/80'
+            }`}
+          >
+            <div className={`flex items-center justify-between gap-2 px-3 py-2 border-b ${isLight ? 'border-zinc-200' : 'border-white/10'}`}>
               <div className="flex items-center gap-1">
                 {(['all', 'info', 'warning', 'error'] as LogFilter[]).map((key) => {
                   const active = filter === key;
@@ -244,8 +253,8 @@ export const EditorStatusBar: React.FC = () => {
                       onClick={() => setFilter(key)}
                       className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer tabular-nums ${
                         active
-                          ? 'bg-white/12 text-white'
-                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                          ? (isLight ? 'bg-zinc-900 text-white' : 'bg-white/12 text-white')
+                          : (isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5')
                       }`}
                     >
                       {label}
@@ -258,15 +267,15 @@ export const EditorStatusBar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyLog}
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-400 hover:text-white hover:bg-white/8'}`}
                   title={copied ? 'Copied log' : 'Copy log'}
                 >
-                  <Copy size={12} className={copied ? 'text-emerald-400' : ''} />
+                  <Copy size={12} className={copied ? 'text-emerald-500' : ''} />
                 </button>
                 <button
                   type="button"
                   onClick={() => clearMessageLog()}
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-red-300 hover:bg-white/8 transition-colors cursor-pointer"
+                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${isLight ? 'text-zinc-500 hover:text-red-600 hover:bg-red-50' : 'text-zinc-400 hover:text-red-300 hover:bg-white/8'}`}
                   title="Clear message log"
                 >
                   <Trash2 size={12} />
@@ -274,7 +283,7 @@ export const EditorStatusBar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsLogOpen(false)}
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-400 hover:text-white hover:bg-white/8'}`}
                   title="Close message log"
                 >
                   <X size={13} />
@@ -282,25 +291,25 @@ export const EditorStatusBar: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-white/5">
+            <div className={`flex-1 overflow-y-auto divide-y ${isLight ? 'divide-zinc-100' : 'divide-white/5'}`}>
               {filteredMessages.length === 0 ? (
                 <div className="px-4 py-6 text-center text-xs text-zinc-500">
                   No messages in this view.
                 </div>
               ) : (
                 filteredMessages.map((entry) => {
-                  const meta = levelMeta(entry.level);
+                  const meta = levelMeta(entry.level, isLight);
                   return (
                     <div
                       key={entry.id}
-                      className="flex items-start gap-2 px-3 py-2 text-[11px] leading-snug hover:bg-white/[0.03]"
+                      className={`flex items-start gap-2 px-3 py-2 text-[11px] leading-snug ${isLight ? 'hover:bg-zinc-50' : 'hover:bg-white/[0.03]'}`}
                     >
                       <span className="mt-0.5">{meta.icon}</span>
                       <div className="flex-1 min-w-0">
                         <div className={`${meta.textClass} break-words`}>
                           {entry.message}
                           {entry.count > 1 && (
-                            <span className="ml-1.5 text-[10px] font-mono text-zinc-400 tabular-nums">
+                            <span className="ml-1.5 text-[10px] font-mono text-zinc-500 tabular-nums">
                               ×{entry.count}
                             </span>
                           )}
@@ -324,21 +333,27 @@ export const EditorStatusBar: React.FC = () => {
       {/* Slim Docked Bottom Status Bar */}
       <div
         id="editor-status-bar"
-        className="h-8 sm:h-7 px-2.5 sm:px-3 bg-[#0e0e13]/96 border-t border-white/10 backdrop-blur-md flex items-center justify-between gap-2 text-[11px] text-zinc-300"
+        className={`h-8 sm:h-7 px-2.5 sm:px-3 border-t backdrop-blur-md flex items-center justify-between gap-2 text-[11px] ${
+          isLight
+            ? 'bg-white/95 border-zinc-200 text-zinc-700'
+            : 'bg-[#0e0e13]/96 border-white/10 text-zinc-300'
+        }`}
       >
         {/* Left: Message / Live Transform Readout */}
         <button
           type="button"
           onClick={() => toggleLog()}
-          className="flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-white transition-colors cursor-pointer"
+          className={`flex items-center gap-1.5 min-w-0 flex-1 text-left transition-colors cursor-pointer ${
+            isLight ? 'hover:text-zinc-950' : 'hover:text-white'
+          }`}
           title="Toggle message history log"
         >
           {liveTransformNode ? (
             liveTransformNode
           ) : latest ? (
             <>
-              {levelMeta(latest.level).icon}
-              <span className={`truncate ${levelMeta(latest.level).textClass}`}>
+              {levelMeta(latest.level, isLight).icon}
+              <span className={`truncate ${levelMeta(latest.level, isLight).textClass}`}>
                 {latest.message}
               </span>
               {latest.count > 1 && (
@@ -363,17 +378,17 @@ export const EditorStatusBar: React.FC = () => {
           {showMetrics && selectionMetrics && (
             <>
               <span
-                className="font-mono text-[10px] sm:text-[10.5px] text-zinc-300 whitespace-nowrap"
+                className={`font-mono text-[10px] sm:text-[10.5px] whitespace-nowrap ${isLight ? 'text-zinc-600' : 'text-zinc-300'}`}
                 title={`Bounding box in meters and percentage of ${selectionMetrics.referenceLabel}`}
               >
                 <span className="hidden md:inline">
                   {selectionMetrics.width.toFixed(2)}×{selectionMetrics.height.toFixed(2)}×
                   {selectionMetrics.depth.toFixed(2)} m ·{' '}
                 </span>
-                <span className="text-indigo-300">{selectionMetrics.coveragePercent}%</span>
+                <span className={isLight ? 'text-indigo-600' : 'text-indigo-300'}>{selectionMetrics.coveragePercent}%</span>
                 <span className="hidden sm:inline text-zinc-500"> {selectionMetrics.referenceLabel}</span>
               </span>
-              <span className="w-px h-3.5 bg-white/10" />
+              <span className={`w-px h-3.5 ${isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
             </>
           )}
 
@@ -386,13 +401,13 @@ export const EditorStatusBar: React.FC = () => {
                 title="Inspect warnings and errors"
               >
                 {counts.errors > 0 && (
-                  <span className="flex items-center gap-0.5 text-red-400">
+                  <span className={`flex items-center gap-0.5 ${isLight ? 'text-red-600' : 'text-red-400'}`}>
                     <XCircle size={11} />
                     {counts.errors}
                   </span>
                 )}
                 {counts.warnings > 0 && (
-                  <span className="flex items-center gap-0.5 text-amber-400">
+                  <span className={`flex items-center gap-0.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
                     <AlertTriangle size={11} />
                     {counts.warnings}
                   </span>
@@ -401,7 +416,7 @@ export const EditorStatusBar: React.FC = () => {
                   <span className="sr-only">{unreadAlertCount} unread alerts</span>
                 )}
               </button>
-              <span className="w-px h-3.5 bg-white/10" />
+              <span className={`w-px h-3.5 ${isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
             </>
           )}
 
@@ -410,18 +425,26 @@ export const EditorStatusBar: React.FC = () => {
               type="button"
               onClick={() => undo()}
               disabled={pastCount === 0}
-              className="flex items-center gap-0.5 px-1 py-0.5 rounded hover:bg-white/8 text-zinc-300 disabled:text-zinc-600 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-default"
+              className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
+                isLight
+                  ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
+                  : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
+              }`}
               title="Undo [⌘Z / Ctrl+Z]"
             >
               <Undo2 size={11} />
               <span>{pastCount}</span>
             </button>
-            <span className="text-zinc-600">·</span>
+            <span className={isLight ? 'text-zinc-300' : 'text-zinc-600'}>·</span>
             <button
               type="button"
               onClick={() => redo()}
               disabled={futureCount === 0}
-              className="flex items-center gap-0.5 px-1 py-0.5 rounded hover:bg-white/8 text-zinc-300 disabled:text-zinc-600 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-default"
+              className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
+                isLight
+                  ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
+                  : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
+              }`}
               title="Redo [⌘⇧Z / Ctrl+Y]"
             >
               <Redo2 size={11} />

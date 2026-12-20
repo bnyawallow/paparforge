@@ -3,7 +3,7 @@ import { Html } from '@react-three/drei';
 import * as LucideIcons from 'lucide-react';
 import { SceneObject } from '../../types';
 
-export function Spline2DIconRenderer({ obj, isPreviewMode, onInteract }: { obj: SceneObject; isPreviewMode: boolean; onInteract?: (e: any) => void }) {
+export function Studio2DIconRenderer({ obj, isPreviewMode, onInteract }: { obj: SceneObject; isPreviewMode: boolean; onInteract?: (e: any) => void }) {
   const iconName = (obj.properties?.iconName || 'Sparkles') as keyof typeof LucideIcons;
   const color = obj.properties?.color || '#3b82f6';
   const badgeStyle = obj.properties?.badgeStyle || 'glass';

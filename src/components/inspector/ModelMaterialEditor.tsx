@@ -37,7 +37,7 @@ interface ModelMaterialEditorProps {
   handleMultiplePropertiesChange?: (updates: Record<string, any>) => void;
 }
 
-// Curated Spline-like Material Presets
+// Curated Studio Material Presets
 interface MaterialPreset {
   id: string;
   name: string;
@@ -67,7 +67,7 @@ interface MaterialPreset {
   };
 }
 
-const SPLINE_MATERIAL_PRESETS: MaterialPreset[] = [
+const STUDIO_MATERIAL_PRESETS: MaterialPreset[] = [
   // Curated metals
   {
     id: 'gold_polished',
@@ -328,11 +328,60 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
   // Active flyout view
   const [activeFlyout, setActiveFlyout] = useState<'presets' | 'base' | 'specular' | 'emissive' | 'transmission' | 'textures' | null>(null);
 
-  // Portal container reference for floating slide-out panel
-  const [portalNode, setPortalNode] = useState<HTMLElement | null>(null);
+  // Measure anchor for document.body-portaled pop-out so it always renders cleanly above the 3D viewport
+  const [flyoutRect, setFlyoutRect] = useState<{ right: number; top: number; maxHeight: number } | null>(null);
+  const isAssetBrowserOpen = useEditorStore((s) => s.isAssetBrowserOpen);
+  const assetBrowserMode = useEditorStore((s) => s.assetBrowserMode);
+  const assetBrowserHeight = useEditorStore((s) => s.assetBrowserHeight);
+
   useEffect(() => {
-    setPortalNode(document.getElementById('inspector-flyout-portal'));
-  }, []);
+    if (!activeFlyout) return;
+    const compute = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dockReserve =
+        isAssetBrowserOpen && assetBrowserMode === 'docked'
+          ? Math.min(assetBrowserHeight, Math.round(vh * 0.75)) + 36
+          : 36;
+      const hostEl =
+        (document.querySelector('[data-floating-flyout="inspector"]') as HTMLElement | null) ||
+        (document.querySelector('[data-inspector-sidebar="true"]') as HTMLElement | null);
+      if (!hostEl || vw < 768) {
+        setFlyoutRect({
+          right: 12,
+          top: 64,
+          maxHeight: Math.max(260, vh - 64 - dockReserve - 16),
+        });
+        return;
+      }
+      const rect = hostEl.getBoundingClientRect();
+      const gap = 12;
+      const desiredWidth = 310;
+      const fitsLeft = rect.left - gap >= desiredWidth + 12;
+      const right = fitsLeft
+        ? Math.max(12, Math.round(vw - rect.left + gap))
+        : Math.max(12, Math.round(vw - rect.right + 12));
+      const top = Math.max(52, Math.min(Math.round(rect.top), Math.max(52, vh - 320)));
+      const maxHeight = Math.max(260, vh - top - dockReserve - 12);
+      setFlyoutRect({ right, top, maxHeight });
+    };
+
+    compute();
+    window.addEventListener('resize', compute);
+    window.addEventListener('scroll', compute, true);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setActiveFlyout(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('resize', compute);
+      window.removeEventListener('scroll', compute, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [activeFlyout, isAssetBrowserOpen, assetBrowserMode, assetBrowserHeight]);
   
   // Performance optimizing lock states
   const [optimizing, setOptimizing] = useState<Record<string, boolean>>({});
@@ -471,7 +520,7 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
     });
 
     handleUpdateMultipleFields(updates);
-    addToast(`Applied Spline Preset: ${preset.name}`);
+    addToast(`Applied Material Preset: ${preset.name}`);
   };
 
   // Handle texture map downsampling
@@ -548,7 +597,7 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
 
   return (
     <div className="relative">
-      {/* 1. Main Spline Material Studio Panel */}
+      {/* 1. Main Material Studio Panel */}
       <div className={cn(
         "border rounded-xl p-3 flex flex-col gap-3.5 transition-all",
         t.isLight ? "bg-white border-gray-100" : "bg-[#141416] border-[#2A2A2B]"
@@ -612,7 +661,7 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
         >
           <span className="flex items-center gap-1.5">
             <Sparkles size={13} className="text-amber-400 animate-pulse" />
-            Spline Preset Library
+            Material Preset Library
           </span>
           <div className="flex items-center gap-0.5">
             <span className="text-[8px] bg-blue-500/20 px-1.5 py-0.5 rounded-full font-bold uppercase tracking-widest text-blue-400 scale-90">Browse</span>
@@ -812,14 +861,25 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
         )}
       </div>
 
-      {/* 2. Floating Sliding Flyout Panel (Slides to the left!) */}
-      {activeFlyout && portalNode && createPortal(
-        <div 
+      {/* 2. Floating Sliding Flyout Panel (Portaled to document.body above the 3D viewport) */}
+      {activeFlyout && flyoutRect && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-label="Material channel editor"
+          data-floating-flyout="material-channel"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className={cn(
-            "absolute right-[100%] mr-3 top-[80px] w-[310px] rounded-xl border shadow-2xl p-4 flex flex-col gap-3.5 z-50 animate-in slide-in-from-right-4 fade-in duration-200 backdrop-blur-md pointer-events-auto",
-            t.isLight ? "bg-white/95 border-gray-200/80 text-gray-800 shadow-black/5" : "bg-[#141416]/95 border-[#2d2d32]/80 text-white shadow-black/80"
+            "fixed w-[310px] max-w-[calc(100vw-24px)] rounded-xl border shadow-2xl p-4 flex flex-col gap-3.5 animate-in slide-in-from-right-4 fade-in duration-150 backdrop-blur-xl pointer-events-auto ui-panel no-pointer-miss",
+            t.isLight ? "bg-white/96 border-zinc-200 text-zinc-900 shadow-[0_18px_48px_rgba(15,23,42,0.18)]" : "bg-[#141418]/97 border-white/[0.12] text-white shadow-[0_20px_56px_rgba(0,0,0,0.75)]"
           )}
-          style={{ minHeight: '390px' }}
+          style={{
+            top: flyoutRect.top,
+            right: flyoutRect.right,
+            maxHeight: flyoutRect.maxHeight,
+            minHeight: Math.min(360, flyoutRect.maxHeight),
+            zIndex: 82,
+          }}
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/5 pb-2 shrink-0">
@@ -893,7 +953,7 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
 
                 {/* Presets Grid */}
                 <div className="grid grid-cols-2 gap-2 pb-2">
-                  {SPLINE_MATERIAL_PRESETS.filter(p => {
+                  {STUDIO_MATERIAL_PRESETS.filter(p => {
                     const query = (flyoutSearchQuery || presetSearch).toLowerCase();
                     const matchesSearch = p.name.toLowerCase().includes(query) || 
                                          p.description.toLowerCase().includes(query) ||
@@ -1476,7 +1536,7 @@ export function ModelMaterialEditor({ obj, handlePropertyChange, handleMultipleP
 
           </div>
         </div>,
-        portalNode
+        document.body
       )}
     </div>
   );

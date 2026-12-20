@@ -1,6 +1,6 @@
 import { SceneObject } from '../types';
 
-export interface SplineMaterialPreset {
+export interface StudioMaterialPreset {
   id: string;
   name: string;
   category: 'Clay & Matte' | 'Glass & Crystal' | 'Metals & Chrome' | 'Holographic & Iridescent' | 'Neon & Glow' | 'Textures & Patterns' | 'Organic & Fabric';
@@ -309,12 +309,12 @@ export function getOptimizedARTextures(): GeneratedARTexture[] {
       [4, 4]
     ),
 
-    // 17. Neon Holographic Hex Grid (Spline3D style)
+    // 17. Neon Holographic Hex Grid (Studio style)
     generateARTexture(
-      'spline_neon_grid',
-      'Neon Cyber Grid (Spline3D)',
+      'studio_neon_grid',
+      'Neon Cyber Grid',
       'Sci-Fi',
-      'Glowing cyan and violet hexagonal cyber grid from Spline3D materials',
+      'Glowing cyan and violet hexagonal cyber grid shader',
       'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=600&auto=format&fit=crop&q=80',
       '',
       '',
@@ -357,7 +357,7 @@ export function getOptimizedARTextures(): GeneratedARTexture[] {
       [3, 3]
     ),
 
-    // 21. Neon Cyber Grid (Spline3D)
+    // 21. Neon Cyber Grid
     generateARTexture(
       'cyber_grid',
       'Neon Cyber Grid',
@@ -393,12 +393,12 @@ export function getOptimizedARTextures(): GeneratedARTexture[] {
 }
 
 // --------------------------------------------------
-// SPLINE 3D MATERIAL PRESETS COLLECTION (40+ PRESETS)
+// STUDIO 3D MATERIAL PRESETS COLLECTION (40+ PRESETS)
 // --------------------------------------------------
-// SPLINE MATERIAL PRESETS
+// STUDIO MATERIAL PRESETS
 // High fidelity 3D material presets with rich previews
 // --------------------------------------------------
-export const SPLINE_MATERIAL_PRESETS: SplineMaterialPreset[] = [
+export const STUDIO_MATERIAL_PRESETS: StudioMaterialPreset[] = [
   // --- CLAY & MATTE ---
   {
     id: 'soft_peach_clay',
@@ -1438,9 +1438,9 @@ export const SPLINE_MATERIAL_PRESETS: SplineMaterialPreset[] = [
 ];
 
 // Helper to apply preset onto an object
-export function applySplineMaterialPresetToObject(
+export function applyStudioMaterialPresetToObject(
   object: SceneObject,
-  preset: SplineMaterialPreset
+  preset: StudioMaterialPreset
 ): SceneObject {
   return {
     ...object,

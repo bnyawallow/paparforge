@@ -1,9 +1,9 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
+import { JWT_SECRET } from './jwtSecret.js';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret_for_development_only';
 
 // Authentication middleware
 const requireAuth = (req: any, res: any, next: any) => {

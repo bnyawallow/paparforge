@@ -35,32 +35,32 @@ import { v4 as uuidv4 } from 'uuid';
 import { OFFICIAL_ASSET_CATALOG, createSceneObjectFromCatalogAsset } from '../../lib/assets/catalog';
 import { CategoryTab } from './assetTypes';
 import { AssetCard } from './AssetCard';
-import { SPLINE_3D_ICONS, SplineIconMetadata } from '../viewport/Spline3DIconRenderer';
+import { STUDIO_3D_ICONS, StudioIconMetadata } from '../viewport/Studio3DIconRenderer';
 import { UI_KIT_PRESETS, UIKitPreset } from '../../lib/uiKits';
 import { TEXT_STYLE_PRESETS, TextStylePreset } from '../../lib/textStylesCollection';
 import { UNIFIED_TEXT_PRESETS, UnifiedTextPreset } from '../../lib/typographySystem';
-import { SPLINE_MATERIAL_PRESETS, SplineMaterialPreset } from '../../lib/splineMaterials';
-import { SPLINE_SOUND_PRESETS, SplineSoundPreset } from '../../lib/splineSoundEngine';
+import { STUDIO_MATERIAL_PRESETS, StudioMaterialPreset } from '../../lib/studioMaterials';
+import { STUDIO_SOUND_PRESETS, StudioSoundPreset } from '../../lib/studioSoundEngine';
 import { BUTTON_TEMPLATES, ButtonTemplate } from '../../lib/buttonTemplates';
 import { PRIMITIVE_TEMPLATES, PrimitiveTemplate } from '../../lib/primitiveTemplates';
 import { MEDIA_WIDGET_TEMPLATES, MediaWidgetTemplate } from '../../lib/mediaTemplates';
-import { getSplineThumbnailStyle } from './AssetBrowser';
+import { getStudioThumbnailStyle } from './AssetBrowser';
 import { useScrollMemory } from '../../lib/scrollMemory';
 
 interface DiscoverViewProps {
   onNavigateTab: (tab: CategoryTab) => void;
   recentAssets: any[];
   onSelectRecentAsset: (asset: any) => void;
-  onAdd3DIcon: (icon: SplineIconMetadata) => void;
+  onAdd3DIcon: (icon: StudioIconMetadata) => void;
   onAddUIKit: (preset: UIKitPreset) => void;
   onAddTextStyle: (style: TextStylePreset) => void;
-  onApplyMaterial: (mat: SplineMaterialPreset) => void;
-  onAddSound: (sound: SplineSoundPreset) => void;
+  onApplyMaterial: (mat: StudioMaterialPreset) => void;
+  onAddSound: (sound: StudioSoundPreset) => void;
   onAddButtonTemplate?: (template: ButtonTemplate) => void;
   onAddPrimitiveTemplate?: (template: PrimitiveTemplate) => void;
   onAddMediaTemplate?: (template: MediaWidgetTemplate) => void;
   playingSoundId: string | null;
-  onPlaySoundToggle: (sound: SplineSoundPreset) => void;
+  onPlaySoundToggle: (sound: StudioSoundPreset) => void;
 }
 
 export function renderMediaPreview(media: MediaWidgetTemplate) {
@@ -508,7 +508,7 @@ export function DiscoverView({
         </div>
       </section>
 
-      {/* 4. Featured 3D Spline Elements */}
+      {/* 4. Featured 3D Elements */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -516,7 +516,7 @@ export function DiscoverView({
               <Box size={14} />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white tracking-wide">Featured 3D Spline Elements</h3>
+              <h3 className="text-sm font-bold text-white tracking-wide">Featured 3D Elements</h3>
               <p className="text-[10px] text-gray-400">Interactive 3D geometry icons with procedural materials</p>
             </div>
           </div>
@@ -524,13 +524,13 @@ export function DiscoverView({
             onClick={() => onNavigateTab('elements')}
             className="text-xs text-pink-400 hover:text-pink-300 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
           >
-            <span>See all ({SPLINE_3D_ICONS.length})</span>
+            <span>See all ({STUDIO_3D_ICONS.length})</span>
             <ArrowRight size={13} />
           </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          {SPLINE_3D_ICONS.slice(0, 6).map((icon) => {
+          {STUDIO_3D_ICONS.slice(0, 6).map((icon) => {
             return (
               <AssetCard
                 key={icon.id}
@@ -660,7 +660,7 @@ export function DiscoverView({
         </div>
       </section>
 
-      {/* 7. Spline Materials & Shaders */}
+      {/* 7. Materials & Shaders */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -676,13 +676,13 @@ export function DiscoverView({
             onClick={() => onNavigateTab('materials')}
             className="text-xs text-purple-400 hover:text-purple-300 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
           >
-            <span>See all ({SPLINE_MATERIAL_PRESETS.length})</span>
+            <span>See all ({STUDIO_MATERIAL_PRESETS.length})</span>
             <ArrowRight size={13} />
           </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          {SPLINE_MATERIAL_PRESETS.slice(0, 6).map((mat) => (
+          {STUDIO_MATERIAL_PRESETS.slice(0, 6).map((mat) => (
             <AssetCard
               key={mat.id}
               id={mat.id}
@@ -721,13 +721,13 @@ export function DiscoverView({
             onClick={() => onNavigateTab('audio')}
             className="text-xs text-rose-400 hover:text-rose-300 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
           >
-            <span>See all ({SPLINE_SOUND_PRESETS.length})</span>
+            <span>See all ({STUDIO_SOUND_PRESETS.length})</span>
             <ArrowRight size={13} />
           </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          {SPLINE_SOUND_PRESETS.slice(0, 6).map((sound) => (
+          {STUDIO_SOUND_PRESETS.slice(0, 6).map((sound) => (
             <AssetCard
               key={sound.id}
               id={sound.id}

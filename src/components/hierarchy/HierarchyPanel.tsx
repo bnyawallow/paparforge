@@ -54,6 +54,7 @@ import { SceneObject } from '../../types';
 import { PREBUILT_TEMPLATES, instantiateTemplate } from '../../utils/prebuiltTemplates';
 import { useTheme } from '../../lib/theme';
 import { useScrollMemory } from '../../lib/scrollMemory';
+import { validateParentingDrop } from '../../lib/hierarchy/arParentingRules';
 
 export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?: number; onClose?: () => void; hideHeader?: boolean }) {
   const t = useTheme();
@@ -354,6 +355,11 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
         const templateId = draggedId.replace('template:', '');
         instantiateTemplate(templateId, targetId);
       } else if (draggedId !== targetId) {
+        const check = validateParentingDrop(objects, draggedId, targetId);
+        if (!check.allowed) {
+          useEditorStore.getState().addToast(check.reason || 'Cannot parent object there', 'warning', 'Parenting');
+          return;
+        }
         moveObject(draggedId, targetId);
       }
     }
@@ -460,6 +466,12 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
           selectedSubObjectPath: indexPath
         }
       });
+      useEditorStore.getState().setSelectedSubMesh({
+        objectId: modelId,
+        meshKey: indexPath,
+        meshName: node.name || indexPath,
+        materialName: node.materialName,
+      });
     };
 
     const toggleSubVisibility = (e: React.MouseEvent) => {
@@ -485,56 +497,82 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
       <div key={`${modelId}-${indexPath}`}>
         <div
           className={cn(
-            "flex items-center gap-1.5 p-1 cursor-pointer text-[10px] font-mono select-none border-l-2 group transition-colors",
-            isSubObjectSelected ? "bg-blue-950/40 border-blue-400 text-blue-200 font-medium" : "border-transparent text-gray-500 hover:bg-[#1A1A1A] hover:text-[#CCC]"
+            "flex items-center gap-1.5 h-[26px] pr-1.5 mx-1 rounded-md cursor-pointer text-[11px] select-none group transition-colors",
+            isSubObjectSelected
+              ? (t.isLight
+                  ? "bg-cyan-50 text-cyan-800 font-medium ring-1 ring-cyan-500/30"
+                  : "bg-cyan-500/15 text-cyan-200 font-medium ring-1 ring-cyan-400/25")
+              : (t.isLight
+                  ? "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                  : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"),
+            overridenVisibility === false && "opacity-55"
           )}
-          style={{ paddingLeft: `${depth * 10 + 12}px` }}
+          style={{ paddingLeft: `${depth * 12 + 4}px` }}
           onClick={handleSubObjectClick}
         >
           {/* Collapse button */}
           <div
-            className="w-4 h-4 flex items-center justify-center hover:bg-[#2A2A2A] rounded transition-colors text-gray-600 hover:text-gray-400"
+            className={cn(
+              "w-3.5 h-3.5 flex items-center justify-center rounded transition-colors shrink-0",
+              t.isLight ? "text-zinc-400 hover:text-zinc-700" : "text-zinc-500 hover:text-zinc-200"
+            )}
             onClick={toggleSubCollapse}
           >
             {hasSubChildren && (isSubCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />)}
           </div>
 
-          <Circle size={8} className={cn("shrink-0", isSubObjectSelected ? "text-blue-400" : "text-gray-600")} />
+          <Circle
+            size={6}
+            className={cn(
+              "shrink-0",
+              isSubObjectSelected
+                ? (t.isLight ? "text-cyan-600 fill-cyan-600" : "text-cyan-400 fill-cyan-400")
+                : (t.isLight ? "text-zinc-400" : "text-zinc-600")
+            )}
+          />
 
-          <span className="truncate flex-1 min-w-0 pr-1 italic select-none">
+          <span className="truncate flex-1 min-w-0 select-none">
             {node.name}
           </span>
 
           {node.materialName && (
-            <span className="text-[8px] bg-neutral-800/80 text-neutral-400 px-1 py-0.5 rounded mr-1 font-sans shrink-0 max-w-[80px] truncate border border-neutral-700/30" title={`Material: ${node.materialName}`}>
+            <span
+              className={cn(
+                "text-[9px] truncate max-w-[68px] hidden sm:inline shrink-0",
+                t.isLight ? "text-zinc-400" : "text-zinc-600"
+              )}
+              title={`Material: ${node.materialName}`}
+            >
               {node.materialName}
             </span>
           )}
 
-          {/* Visibility Toggle */}
-          <div className="flex items-center shrink-0 max-md:opacity-100 opacity-0 group-hover:opacity-100 transition-opacity ml-auto">
-            <button
-              onClick={toggleSubVisibility}
-              className={cn(
-                "p-1 md:p-0.5 rounded hover:bg-[#2A2A2A] transition-colors",
-                overridenVisibility === false ? "text-orange-400" : "text-gray-400 md:text-[#555] hover:text-white"
-              )}
-              title={overridenVisibility !== false ? "Hide sub-object" : "Show sub-object"}
-            >
-              {overridenVisibility !== false ? <EyeOff size={11} /> : <Eye size={11} />}
-            </button>
-          </div>
-
-          {/* Static indicator if hidden on desktop */}
-          {overridenVisibility === false && (
-            <div className="hidden md:block shrink-0 group-hover:hidden ml-auto">
-              <EyeOff size={9} className="text-orange-400/80 mr-0.5" />
-            </div>
-          )}
+          {/* Hover-only Visibility Toggle (always visible when hidden) */}
+          <button
+            type="button"
+            onClick={toggleSubVisibility}
+            className={cn(
+              "w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer shrink-0",
+              overridenVisibility === false
+                ? "opacity-100 text-amber-500"
+                : cn(
+                    "opacity-0 group-hover:opacity-100 max-md:opacity-100",
+                    t.isLight ? "text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                  )
+            )}
+            title={overridenVisibility !== false ? "Hide sub-mesh" : "Show sub-mesh"}
+          >
+            {overridenVisibility !== false ? <Eye size={11} /> : <EyeOff size={11} />}
+          </button>
         </div>
 
         {hasSubChildren && !isSubCollapsed && (
-          <div className="flex flex-col">
+          <div
+            className={cn(
+              "flex flex-col border-l ml-[15px]",
+              t.isLight ? "border-zinc-200" : "border-white/[0.08]"
+            )}
+          >
             {node.children.map((child: any) => renderSubObjectNode(modelId, child, depth + 1))}
           </div>
         )}
@@ -685,13 +723,20 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
       <div key={id}>
         <div 
           className={cn(
-            "flex items-center gap-1.5 p-1.5 min-h-[34px] cursor-pointer text-[11px] font-mono select-none border-l-2 group transition-colors",
+            "flex items-center gap-1.5 h-[28px] pr-1.5 mx-1 rounded-md cursor-pointer text-[11.5px] select-none group transition-colors",
             isSelected 
-              ? (t.isLight ? "bg-blue-50 border-blue-500 text-blue-600 font-bold" : "bg-blue-900/30 border-blue-500 text-white font-medium")
-              : `border-transparent ${t.isLight ? 'text-gray-600 hover:bg-gray-100 hover:text-black' : 'text-[#999] hover:bg-[#1A1A1A] hover:text-[#CCC]'}`,
-            isDragOver && (t.isLight ? "bg-blue-50 border-blue-400" : "bg-[#2A2A2A] border-blue-400")
+              ? (t.isLight
+                  ? "bg-indigo-50 text-indigo-700 font-medium"
+                  : "bg-indigo-500/20 text-white font-medium")
+              : (t.isLight
+                  ? "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                  : "text-zinc-300 hover:bg-white/[0.05] hover:text-white"),
+            isDragOver && (t.isLight
+              ? "bg-indigo-50 ring-1 ring-indigo-500/60"
+              : "bg-indigo-500/15 ring-1 ring-indigo-400/60"),
+            !obj.visible && "opacity-55"
           )}
-          style={{ paddingLeft: `${depth * 10 + 6}px` }}
+          style={{ paddingLeft: `${depth * 12 + 4}px` }}
           onClick={(e) => {
             if (isLongPressTriggeredRef.current) {
               isLongPressTriggeredRef.current = false;
@@ -700,6 +745,10 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
             if (obj.type === 'imageTarget') return;
             const isMulti = isMultiSelectMode;
             selectObject(id, isMulti);
+            if (!isMulti && obj.properties?.selectedSubObjectPath) {
+              updateObject(id, { properties: { ...obj.properties, selectedSubObjectPath: null } });
+              useEditorStore.getState().setSelectedSubMesh(null);
+            }
           }}
           onPointerDown={(e) => handlePointerDown(e, id)}
           onPointerUp={handlePointerUp}
@@ -839,137 +888,141 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
             </div>
           )}
 
-          {/* Action Overlay: Lock & Eye & Operations */}
-          <div className="flex items-center gap-0.5 md:gap-1 shrink-0 max-md:opacity-100 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ml-auto">
-            {/* Lock Action Button */}
+          {/* Action Overlay: Hover-only Eye/Lock (persisted when locked or hidden) */}
+          <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+            {/* Duplicate (hover only) */}
+            {obj.type !== 'imageTarget' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  duplicateObject(id);
+                }}
+                className={cn(
+                  "w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                  t.isLight ? "text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                )}
+                title="Duplicate"
+              >
+                <Copy size={11} />
+              </button>
+            )}
+
+            {/* Delete (hover only) */}
+            {(obj.type !== 'imageTarget' || Object.values(objects).filter((o: any) => o.type === 'imageTarget').length > 1) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeObject(id);
+                }}
+                className={cn(
+                  "w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                  t.isLight ? "text-zinc-400 hover:text-red-600 hover:bg-red-50" : "text-zinc-500 hover:text-red-400 hover:bg-red-500/10"
+                )}
+                title="Delete"
+              >
+                <Trash2 size={11} />
+              </button>
+            )}
+
+            {/* Lock toggle: hover-only unless locked */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 toggleLockRecursive(id, !obj.locked);
               }}
               className={cn(
-                "p-1.5 md:p-1 rounded-md active:scale-90 transition-all flex items-center justify-center cursor-pointer",
-                obj.locked 
-                  ? "text-red-400 bg-red-950/40 md:bg-transparent" 
-                  : "text-gray-400 md:text-[#666] hover:text-white"
+                "w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer",
+                obj.locked
+                  ? "opacity-100 text-amber-500"
+                  : cn(
+                      "opacity-0 group-hover:opacity-100 max-md:opacity-100",
+                      t.isLight ? "text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                    )
               )}
-              title={obj.locked ? "Unlock object transforms and children" : "Lock object transforms and children"}
+              title={obj.locked ? "Unlock" : "Lock"}
             >
-              {obj.locked ? <Lock size={12} className="md:w-3 md:h-3" /> : <Unlock size={12} className="md:w-3 md:h-3" />}
+              {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
             </button>
 
-            {/* Visibility Action Button */}
+            {/* Visibility toggle: hover-only unless hidden */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 toggleVisibilityRecursive(id, !obj.visible);
               }}
               className={cn(
-                "p-1.5 md:p-1 rounded-md active:scale-90 transition-all flex items-center justify-center cursor-pointer",
-                !obj.visible 
-                  ? "text-orange-400 bg-orange-950/40 md:bg-transparent" 
-                  : "text-gray-400 md:text-[#666] hover:text-white"
+                "w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer",
+                !obj.visible
+                  ? "opacity-100 text-amber-500"
+                  : cn(
+                      "opacity-0 group-hover:opacity-100 max-md:opacity-100",
+                      t.isLight ? "text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                    )
               )}
-              title={obj.visible ? "Hide object and children" : "Show object and children"}
+              title={obj.visible ? "Hide" : "Show"}
             >
-              {obj.visible ? <EyeOff size={12} className="md:w-3 md:h-3" /> : <Eye size={12} className="md:w-3 md:h-3" />}
+              {obj.visible ? <Eye size={11} /> : <EyeOff size={11} />}
             </button>
-
-            {/* Duplicate Action Button */}
-            {obj.type !== 'imageTarget' && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  duplicateObject(id);
-                }}
-                className="p-1.5 md:p-1 rounded-md active:scale-90 transition-all text-gray-400 md:text-[#666] hover:text-white flex items-center justify-center cursor-pointer"
-                title="Duplicate object"
-              >
-                <Copy size={12} className="md:w-3 md:h-3" />
-              </button>
-            )}
-
-            {/* Delete Action Button */}
-            {(obj.type !== 'imageTarget' || Object.values(objects).filter((o: any) => o.type === 'imageTarget').length > 1) ? (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeObject(id);
-                }}
-                className="p-1.5 md:p-1 rounded-md active:scale-90 transition-all text-gray-400 md:text-[#666] hover:text-red-400 flex items-center justify-center cursor-pointer"
-                title="Delete object"
-              >
-                <Trash2 size={12} className="md:w-3 md:h-3" />
-              </button>
-            ) : (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  useEditorStore.getState().addToast('Scene must contain at least one AR Target');
-                }}
-                className="p-1.5 md:p-1 rounded-md transition-all text-[#333] hover:text-amber-400 cursor-not-allowed flex items-center justify-center"
-                title="Scene must contain at least one AR Target"
-              >
-                <Trash2 size={12} className="md:w-3 md:h-3" />
-              </button>
-            )}
-          </div>
-
-          {/* Static state icons when not hovered on desktop */}
-          <div className="hidden md:flex items-center gap-1 shrink-0 group-hover:hidden ml-auto">
-            {obj.locked && <Lock size={10} className="text-red-400/80 mr-0.5" />}
-            {!obj.visible && <EyeOff size={10} className="text-orange-400/80 mr-0.5" />}
           </div>
         </div>
 
         {hasChildren && !isCollapsed && obj.type !== 'imageTarget' && (
-          <div className="flex flex-col">
+          <div
+            className={cn(
+              "flex flex-col border-l ml-[15px]",
+              t.isLight ? "border-zinc-200" : "border-white/[0.08]"
+            )}
+          >
             {obj.children.map(childId => renderItem(childId, depth + 1))}
           </div>
         )}
 
         {obj.type === 'imageTarget' && !isCollapsed && (
-          <div className="flex flex-col">
+          <div
+            className={cn(
+              "flex flex-col border-l ml-[15px]",
+              t.isLight ? "border-zinc-200" : "border-white/[0.08]"
+            )}
+          >
             {obj.children.map(childId => renderItem(childId, depth + 1))}
-            
-            {/* Always visible Add Asset button as child of AR Target */}
-            <div 
-              style={{ paddingLeft: `${(depth + 1) * 12 + 16}px` }}
-              className="pr-2 my-1.5"
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                selectObject(id);
+                useEditorStore.getState().openAssetBrowser();
+                if (onClose) onClose();
+              }}
+              className={cn(
+                "mx-1 my-0.5 h-[26px] px-2 rounded-md flex items-center gap-1.5 text-[11px] font-medium transition-colors cursor-pointer",
+                t.isLight
+                  ? "text-zinc-500 hover:text-indigo-700 hover:bg-indigo-50"
+                  : "text-zinc-500 hover:text-indigo-300 hover:bg-white/[0.04]"
+              )}
+              style={{ paddingLeft: `${(depth + 1) * 10 + 4}px` }}
+              title="Open Asset Library to add to this AR Target"
             >
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selectObject(id);
-                  useEditorStore.getState().openAssetBrowser();
-                  if (onClose) onClose();
-                }}
-                className={cn(
-                  "w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed transition-all cursor-pointer font-bold text-[11px] active:scale-98 shadow-sm",
-                  t.isLight 
-                    ? "bg-blue-50/90 hover:bg-blue-100 border-blue-400 text-blue-700" 
-                    : "bg-blue-950/40 hover:bg-blue-900/50 border-blue-500/60 hover:border-blue-400 text-blue-300 hover:text-white shadow-blue-950/30"
-                )}
-                title="Add 3D model, image, video, text or UI asset to this AR Target"
-              >
-                <Plus size={13} className="shrink-0 stroke-[3]" />
-                <span>+ Add Asset to Target</span>
-              </button>
-            </div>
+              <Plus size={12} />
+              <span>Add to target…</span>
+            </button>
           </div>
         )}
 
-        {/* Render sub-meshes for all 3D objects including imported models */}
-        {['model', 'box', 'plane', 'circle', 'sphere', 'cylinder', 'cone', 'torus', 'pyramid', 'capsule', 'dodecahedron', 'octahedron', 'icosahedron', 'knot', 'button', 'youtube', 'web3dScene', 'image', 'video'].includes(obj.type) && !isCollapsed && (
-          <div className="flex flex-col border-l border-neutral-800/40 ml-3.5 my-0.5">
+        {/* Render sub-meshes for GLB models & 3D objects */}
+        {['model', 'box', 'plane', 'circle', 'sphere', 'cylinder', 'cone', 'torus', 'pyramid', 'capsule', 'dodecahedron', 'octahedron', 'icosahedron', 'knot', 'button', 'youtube', 'web3dScene', 'image', 'video'].includes(obj.type) && !isCollapsed && obj.properties?.discoveredSubObjects && (
+          <div
+            className={cn(
+              "flex flex-col border-l ml-[15px] my-0.5",
+              t.isLight ? "border-zinc-200" : "border-white/[0.08]"
+            )}
+          >
             {(() => {
-              const subTree = obj.properties?.discoveredSubObjects || {
-                id: '0',
-                name: `${obj.name} Mesh`,
-                type: 'Mesh',
-                visible: obj.visible !== false,
-                materialName: obj.properties?.materialName || `${obj.name} Material`
-              };
+              const subTree = obj.properties.discoveredSubObjects;
               if (subTree.children && subTree.children.length > 0) {
                 return subTree.children.map((child: any) => renderSubObjectNode(id, child, depth + 1));
               }
@@ -1015,7 +1068,26 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
               <Layers size={11} className="text-blue-400" />
               <span>Scene Hierarchy</span>
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
+              {!isPreviewMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    useEditorStore.getState().openAssetBrowser();
+                    if (onClose) onClose();
+                  }}
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border",
+                    t.isLight
+                      ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                      : "bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border-blue-500/40"
+                  )}
+                  title="Open Asset Dock (last-used tab)"
+                >
+                  <Plus size={11} />
+                  <span>Add Asset</span>
+                </button>
+              )}
               <button 
                 onClick={() => {
                   toggleMultiSelectMode();
@@ -1023,33 +1095,32 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
                 className={cn(
                   "p-1 rounded text-[9px] font-bold uppercase transition-all flex items-center gap-1 cursor-pointer",
                   isMultiSelectMode 
-                    ? "bg-blue-600/25 text-blue-400 border border-blue-500/40 px-1.5 ring-1 ring-blue-500/30" 
-                    : cn(t.isLight ? "hover:bg-gray-200 text-gray-500 hover:text-black px-1.5" : "hover:bg-[#222] text-[#666] hover:text-white px-1.5")
+                    ? "bg-indigo-600/20 text-indigo-400 px-1.5" 
+                    : cn(t.isLight ? "hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900 px-1.5" : "hover:bg-white/[0.06] text-zinc-500 hover:text-white px-1.5")
                 )}
-                title="Toggle multi-selection mode (select multiple without holding Shift)"
+                title="Toggle multi-selection mode"
               >
                 <MousePointer size={10} />
-                <span>{isMultiSelectMode ? 'Multi (ON)' : 'Multi'}</span>
               </button>
               <button 
                 onClick={handleCollapseAll}
-                className={cn("p-1 rounded transition-colors", t.isLight ? "hover:bg-gray-200 text-gray-500 hover:text-black" : "hover:bg-[#222] text-[#666] hover:text-white")}
-                title="Collapse All Nodes"
+                className={cn("p-1 rounded transition-colors cursor-pointer", t.isLight ? "hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900" : "hover:bg-white/[0.06] text-zinc-500 hover:text-white")}
+                title="Collapse All"
               >
                 <FolderMinus size={13} />
               </button>
               <button 
                 onClick={handleExpandAll}
-                className={cn("p-1 rounded transition-colors", t.isLight ? "hover:bg-gray-200 text-gray-500 hover:text-black" : "hover:bg-[#222] text-[#666] hover:text-white")}
-                title="Expand All Nodes"
+                className={cn("p-1 rounded transition-colors cursor-pointer", t.isLight ? "hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900" : "hover:bg-white/[0.06] text-zinc-500 hover:text-white")}
+                title="Expand All"
               >
                 <FolderPlus size={13} />
               </button>
               {onClose && (
                 <button 
                   onClick={onClose}
-                  className={cn("p-1 rounded transition-colors ml-0.5", t.isLight ? "hover:bg-gray-200 text-gray-500 hover:text-black" : "hover:bg-[#222] text-[#666] hover:text-white")}
-                  title="Close / Collapse Panel"
+                  className={cn("p-1 rounded transition-colors ml-0.5 cursor-pointer", t.isLight ? "hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900" : "hover:bg-white/[0.06] text-zinc-500 hover:text-white")}
+                  title="Close Panel"
                 >
                   <X size={13} />
                 </button>
@@ -1241,23 +1312,6 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
           )}
         </div>
 
-        {/* Prominent Quick Add Asset Button */}
-        {!isPreviewMode && (
-          <div className={cn("p-2 border-b flex gap-1.5 shrink-0 transition-colors duration-200", t.isLight ? "bg-blue-50/60 border-blue-100" : "bg-[#141418] border-[#222228]")}>
-            <button
-              onClick={() => {
-                useEditorStore.getState().openAssetBrowser();
-                if (onClose) onClose();
-              }}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-600 hover:from-blue-500 hover:to-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 active:scale-98 transition-all cursor-pointer border border-blue-400/30"
-              title="Open 3D Asset, Media & UI Library"
-            >
-              <Plus size={15} className="stroke-[3]" />
-              <span>+ Add Asset to Scene</span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/20 font-mono uppercase tracking-wider ml-auto font-semibold">Library</span>
-            </button>
-          </div>
-        )}
 
         {/* Selection context actions (Group / Ungroup) */}
         {(!isPreviewMode && (

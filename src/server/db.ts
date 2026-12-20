@@ -2,9 +2,15 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 
-const isProd = process.env.NODE_ENV === "production";
-const dbDir = isProd ? path.join(process.cwd(), 'papar_data') : process.cwd();
+const isVercel = Boolean(process.env.VERCEL);
+const isProd = process.env.NODE_ENV === 'production';
+const dbDir = isVercel
+  ? path.join('/tmp', 'papar_data')
+  : isProd
+    ? path.join(process.cwd(), 'papar_data')
+    : process.cwd();
 
 // Ensure db directory exists before initializing database
 if (!fs.existsSync(dbDir)) {
@@ -39,22 +45,21 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);
 `);
 
-// Create default admin if not exists
-const checkAdmin = db.prepare('SELECT id FROM users WHERE username = ?');
-const adminExists = checkAdmin.get('jatelo');
+// Seed or sync admin account only when configured via server environment variables
+const envAdminUsername = (process.env.ADMIN_USERNAME || '').trim();
+const envAdminPassword = process.env.ADMIN_PASSWORD || '';
 
-if (!adminExists) {
-  const insertUser = db.prepare(`
-    INSERT INTO users (id, username, password_hash, email, role, is_active)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  
-  const adminId = '7b5e7048-706f-43d7-a05e-054b52815b36';
-  const salt = bcrypt.genSaltSync(10);
-  const hash = bcrypt.hashSync('TRIDent2017!@#', salt);
-  
-  insertUser.run(adminId, 'jatelo', hash, 'admin@example.com', 'admin', 1);
-  console.log('Default admin account created (jatelo).');
+if (envAdminUsername && envAdminPassword) {
+  const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get(envAdminUsername) as { id: string } | undefined;
+  const hash = bcrypt.hashSync(envAdminPassword, bcrypt.genSaltSync(10));
+  if (existingAdmin) {
+    db.prepare('UPDATE users SET password_hash = ?, role = ?, is_active = 1 WHERE id = ?').run(hash, 'admin', existingAdmin.id);
+  } else {
+    db.prepare(`
+      INSERT INTO users (id, username, password_hash, email, role, is_active)
+      VALUES (?, ?, ?, ?, 'admin', 1)
+    `).run(crypto.randomUUID(), envAdminUsername, hash, process.env.ADMIN_EMAIL || null);
+  }
 }
 
 export { db };

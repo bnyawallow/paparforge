@@ -35,7 +35,7 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({ isOpen, onCl
   style="border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);"
 ></iframe>`;
 
-  const splineViewerCode = `<!-- 3D Web Component Embed -->
+  const embedViewerCode = `<!-- 3D Web Component Embed -->
 <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
 <model-viewer 
   src="${currentUrl}"
@@ -259,18 +259,18 @@ export default function Scene3DView() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-gray-200 flex items-center gap-2">
-                    Spline Web Component Tag (<code className="text-purple-400">&lt;spline-viewer&gt;</code>)
+                    3D Model Viewer Tag (<code className="text-purple-400">&lt;model-viewer&gt;</code>)
                   </span>
                   <button
-                    onClick={() => handleCopy(splineViewerCode, 'spline')}
+                    onClick={() => handleCopy(embedViewerCode, 'webcomponent')}
                     className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 border border-purple-500/30 transition-colors cursor-pointer"
                   >
-                    {copiedField === 'spline' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedField === 'spline' ? 'Copied!' : 'Copy Component Code'}
+                    {copiedField === 'webcomponent' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedField === 'webcomponent' ? 'Copied!' : 'Copy Component Code'}
                   </button>
                 </div>
                 <pre className="p-4 rounded-xl bg-[#0a0a0f] border border-[#242432] text-xs font-mono text-purple-300 overflow-x-auto whitespace-pre-wrap select-all">
-                  {splineViewerCode}
+                  {embedViewerCode}
                 </pre>
               </div>
             </div>

@@ -2,7 +2,7 @@ import React from 'react';
 import * as LucideIcons from 'lucide-react';
 import { SceneObject } from '../types';
 
-export interface Spline2DIconMetadata {
+export interface Studio2DIconMetadata {
   id: string;
   name: string;
   category: 'UI & Navigation' | 'Media & Audio' | 'Tech & Dev' | 'Commerce & Finance' | 'Social & Comm' | 'Status & Badges';
@@ -14,7 +14,7 @@ export interface Spline2DIconMetadata {
   tags: string[];
 }
 
-export const SPLINE_2D_ICONS: Spline2DIconMetadata[] = [
+export const STUDIO_2D_ICONS: Studio2DIconMetadata[] = [
   // --- UI & NAVIGATION ---
   {
     id: '2d_home',

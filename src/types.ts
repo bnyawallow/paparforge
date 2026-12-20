@@ -208,6 +208,39 @@ export interface SelectionMetrics {
   mode: 'image' | 'face' | 'surface' | 'world';
 }
 
+export interface SubMeshManifestItem {
+  key: string;
+  name: string;
+  materialName?: string;
+  depth: number;
+  parentKey: string | null;
+}
+
+export interface SubMeshMaterialOverride {
+  color?: string;
+  opacity?: number;
+  roughness?: number;
+  metalness?: number;
+  emissive?: string;
+  emissiveIntensity?: number;
+  wireframe?: boolean;
+}
+
+export interface SubMeshOverride {
+  visible?: boolean;
+  position?: Vector3Data;
+  rotation?: Vector3Data;
+  scale?: Vector3Data;
+  material?: SubMeshMaterialOverride;
+}
+
+export interface SelectedSubMesh {
+  objectId: string;
+  meshKey: string;
+  meshName: string;
+  materialName?: string;
+}
+
 export interface ProjectSettings {
   projectName: string;
   imageTargetName: string | null;
@@ -276,7 +309,23 @@ export interface ProjectSettings {
   themePadding?: number;
   themeGap?: number;
   themeBlur?: number;
-  lightingPreset?: 'studio' | 'daylight' | 'sunset';
+  lightingPreset?: 'studio' | 'daylight' | 'sunset' | 'soft';
+  sceneBackgroundMode?: 'gradient' | 'solid' | 'hdri';
+  sceneBackgroundTopColor?: string;
+  sceneBackgroundHorizonColor?: string;
+  sceneBackgroundColor?: string;
+  sceneFogEnabled?: boolean;
+  sceneFogColor?: string;
+  sceneFogDensity?: number;
+  sceneGroundStyle?: 'studio' | 'grid' | 'matte' | 'none';
+  sceneGroundColor?: string;
+  sceneGridVisible?: boolean;
+  sceneGridOpacity?: number;
+  sceneContactShadowsEnabled?: boolean;
+  sceneContactShadowsOpacity?: number;
+  hdrEnvironmentIntensity?: number;
+  sceneCameraFov?: number;
+  sceneExposure?: number;
   bloomEnabled?: boolean;
   bloomIntensity?: number;
   bloomRadius?: number;
@@ -453,8 +502,13 @@ export interface EditorState {
   
   isAssetBrowserOpen: boolean;
   assetBrowserTab?: string;
+  assetBrowserMode: 'docked' | 'popout';
+  assetBrowserHeight: number;
   setIsAssetBrowserOpen: (open: boolean) => void;
   openAssetBrowser: (tab?: string) => void;
+  setAssetBrowserMode: (mode: 'docked' | 'popout') => void;
+  toggleAssetBrowserMode: () => void;
+  setAssetBrowserHeight: (height: number) => void;
   isTrackingModeModalOpen: boolean;
   setIsTrackingModeModalOpen: (open: boolean) => void;
   isCommandPaletteOpen: boolean;
@@ -519,6 +573,11 @@ export interface EditorState {
   }>) => void;
   editorTheme: 'dark' | 'light';
   toggleEditorTheme: () => void;
+  setEditorTheme: (theme: 'dark' | 'light') => void;
+  selectedSubMesh: SelectedSubMesh | null;
+  setSelectedSubMesh: (sub: SelectedSubMesh | null) => void;
+  updateSubMeshOverride: (objectId: string, meshKey: string, patch: Partial<SubMeshOverride>) => void;
+  resetSubMeshOverride: (objectId: string, meshKey: string) => void;
   
   // UI Optimizer & Device Viewport Resolution state
   targetDprScale: number | 'auto';

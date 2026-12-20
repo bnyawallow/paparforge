@@ -2,18 +2,75 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
+import { JWT_SECRET } from './jwtSecret.js';
 import crypto from 'crypto';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret_for_development_only';
+
+// --- First-Run Admin Bootstrap (active only when no admin exists and ADMIN_PASSWORD env is unset) ---
+function isAdminSetupNeeded(): boolean {
+  if (process.env.ADMIN_PASSWORD) return false;
+  const row = db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'").get() as { cnt: number };
+  return row.cnt === 0;
+}
+
+router.get('/setup-status', (_req, res) => {
+  try {
+    res.json({ needsSetup: isAdminSetupNeeded() });
+  } catch (error) {
+    console.error('Setup status error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.post('/setup-admin', (req, res) => {
+  try {
+    if (!isAdminSetupNeeded()) {
+      return res.status(403).json({ error: 'Admin account is already configured.' });
+    }
+    const { username, password, email } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || password.length < 8) {
+      return res.status(400).json({ error: 'Enter a username and a password of at least 8 characters.' });
+    }
+
+    const cleanUsername = username.trim();
+    const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(cleanUsername);
+    if (existing) {
+      return res.status(409).json({ error: 'Username already taken' });
+    }
+
+    const id = crypto.randomUUID();
+    const hash = bcrypt.hashSync(password, bcrypt.genSaltSync(10));
+    const safeEmail = typeof email === 'string' && email.trim() ? email.trim() : null;
+
+    db.prepare(`
+      INSERT INTO users (id, username, password_hash, email, role, is_active)
+      VALUES (?, ?, ?, ?, 'admin', 1)
+    `).run(id, cleanUsername, hash, safeEmail);
+
+    const token = jwt.sign(
+      { id, username: cleanUsername, role: 'admin' },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.status(201).json({
+      token,
+      user: { id, username: cleanUsername, email: safeEmail, role: 'admin' },
+    });
+  } catch (error) {
+    console.error('Setup admin error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
 
 // --- Auth Routes ---
 
 router.post('/login', (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
     
-    if (!username || !password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
     
@@ -55,9 +112,9 @@ router.post('/login', (req, res) => {
 
 router.post('/register', (req, res) => {
   try {
-    const { username, password, email } = req.body;
+    const { username, password, email } = req.body || {};
     
-    if (!username || !password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
     

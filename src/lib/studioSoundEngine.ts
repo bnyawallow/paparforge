@@ -1,4 +1,4 @@
-// Spline.design-inspired Sound Engine & SFX Library
+// Procedural Studio Sound Engine & SFX Library
 // Provides 50+ curated audio presets, Web Audio API synthesis fallback for 100% reliability,
 // and 3D Spatial Audio positioning for AR/3D object sound triggers.
 
@@ -11,7 +11,7 @@ export type SoundCategory =
   | 'Ambient & Drones'
   | 'Musical & Chords';
 
-export interface SplineSoundPreset {
+export interface StudioSoundPreset {
   id: string;
   name: string;
   category: SoundCategory;
@@ -24,9 +24,9 @@ export interface SplineSoundPreset {
 }
 
 // ==========================================
-// 50+ SPLINE 3D SOUND PRESETS
+// 50+ STUDIO 3D SOUND PRESETS
 // ==========================================
-export const SPLINE_SOUND_PRESETS: SplineSoundPreset[] = [
+export const STUDIO_SOUND_PRESETS: StudioSoundPreset[] = [
   // --- 1. UI & INTERFACE (8) ---
   {
     id: 'sfx-ui-cyber-click',
@@ -789,27 +789,27 @@ class WebAudioSoundEngine {
   }
 }
 
-export const splineSoundEngine = new WebAudioSoundEngine();
+export const studioSoundEngine = new WebAudioSoundEngine();
 
 /**
  * Play a sound preset with Web Audio API synthesis fallback and optional 3D spatial coordinates!
  */
-export const playSplineSound = (presetInput: SplineSoundPreset | string, volume = 0.5, position?: [number, number, number]) => {
+export const playStudioSound = (presetInput: StudioSoundPreset | string, volume = 0.5, position?: [number, number, number]) => {
   if (!presetInput) return;
 
   const preset = typeof presetInput === 'string'
-    ? SPLINE_SOUND_PRESETS.find(p => p.id === presetInput)
+    ? STUDIO_SOUND_PRESETS.find(p => p.id === presetInput)
     : presetInput;
 
   if (!preset) {
     // If unknown string ID, generate a default synthetic click
-    splineSoundEngine.synthesizeSound('click', volume);
+    studioSoundEngine.synthesizeSound('click', volume);
     return;
   }
 
   // Synthesize immediately for instant zero-latency feedback!
   if (preset.synthType) {
-    splineSoundEngine.synthesizeSound(
+    studioSoundEngine.synthesizeSound(
       preset.synthType, 
       volume, 
       position ? position[0] : 0, 

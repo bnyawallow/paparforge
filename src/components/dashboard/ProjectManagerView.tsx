@@ -1,10 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   Folder, Plus, Upload, Trash2, Copy, FileDown, Search, ArrowRight, Sparkles, 
   Layers, User as UserIcon, ShoppingBag, GraduationCap, Check, AlertTriangle, 
   Sun, Moon, LogOut, Box, Clock, Edit2, Tv, Car, Utensils, Crown, Building2,
   Globe, X, Download, ExternalLink, Lock, LayoutTemplate, BookmarkPlus, Smile, Image as ImageIcon, Target,
-  QrCode, Smartphone, BookOpen, Eye
+  QrCode, Smartphone, BookOpen, Eye, SlidersHorizontal
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -16,6 +16,11 @@ import { PapARForgeLogo } from '../common/PapARForgeLogo';
 import { TemplatesLibraryModal } from '../templates/TemplatesLibraryModal';
 import { TemplateVisualBadge } from '../templates/TemplateVisualBadge';
 import { OnboardingModal } from '../onboarding/OnboardingModal';
+import {
+  getNextDefaultProjectName,
+  resolveProjectTrackingMode,
+  TRACKING_MODE_SHORT_LABELS,
+} from '../../lib/projects/projectNaming';
 import QRCode from 'qrcode';
 
 function LocalQRImage({ url, className = 'w-40 h-40 rounded-lg' }: { url: string; className?: string }) {
@@ -60,12 +65,19 @@ export function ProjectManagerView() {
 
   const { user, logout } = useAuthStore();
 
+  const [activeTab, setActiveTab] = useState<'saved' | 'new' | 'templates'>(() =>
+    projectsList.length > 0 ? 'saved' : 'new'
+  );
   const [newProjectName, setNewProjectName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('empty');
   const [showTemplatesLibrary, setShowTemplatesLibrary] = useState(false);
   const [selectedTrackingMode, setSelectedTrackingMode] = useState<'image' | 'face' | 'surface' | 'world'>('image');
   const [selectedTargetMode, setSelectedTargetMode] = useState<'single' | 'multi'>('single');
   const [searchQuery, setSearchQuery] = useState('');
+  const [trackingFilter, setTrackingFilter] = useState<'all' | 'image' | 'face' | 'surface' | 'world'>('all');
+  const [sortBy, setSortBy] = useState<'updated' | 'newest' | 'name'>('updated');
+  const [templateFilter, setTemplateFilter] = useState<string>('all');
   const [projectToDelete, setProjectToDelete] = useState<{ id: string; name: string } | null>(null);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -98,6 +110,29 @@ export function ProjectManagerView() {
       console.error('Failed to parse custom templates:', e);
     }
   }, []);
+
+  // Auto-generate default project name ("Image Target 1", "Face AR 2", ...) until user edits it
+  useEffect(() => {
+    if (!nameTouched) {
+      setNewProjectName(getNextDefaultProjectName(selectedTrackingMode, projectsList));
+    }
+  }, [selectedTrackingMode, projectsList, nameTouched]);
+
+  // Global Alt+Shift+T shortcut to toggle Dark / Light theme in Projects Manager
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || !e.shiftKey || e.key.toLowerCase() !== 't') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      e.preventDefault();
+      const next = useEditorStore.getState().editorTheme === 'dark' ? 'light' : 'dark';
+      toggleEditorTheme();
+      addToast(`Switched to ${next === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleEditorTheme, addToast]);
 
   const builtinTemplates = [
     {
@@ -203,28 +238,37 @@ export function ProjectManagerView() {
     };
   };
 
-  const filteredProjects = projectsList.filter(p => 
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = projectsList.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      if (trackingFilter !== 'all' && resolveProjectTrackingMode(p) !== trackingFilter) return false;
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'newest') return (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0);
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+  }, [projectsList, searchQuery, trackingFilter, sortBy]);
 
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProjectName.trim()) {
-      addToast('Please enter a project name');
-      return;
-    }
+    const finalName =
+      newProjectName.trim() || getNextDefaultProjectName(selectedTrackingMode, projectsList);
 
-    const matchedCustom = customTemplates.find(ct => ct.id === selectedTemplate);
+    const matchedCustom = customTemplates.find((ct) => ct.id === selectedTemplate);
     createProject(
-      newProjectName.trim(), 
-      selectedTemplate as TemplateType, 
-      matchedCustom, 
+      finalName,
+      selectedTemplate as TemplateType,
+      matchedCustom,
       {
         trackingMode: selectedTrackingMode,
-        targetMode: selectedTargetMode
+        targetMode: selectedTargetMode,
       }
     );
-    addToast(`Project "${newProjectName.trim()}" created successfully (${selectedTrackingMode === 'face' ? 'Face Tracking' : 'Image Tracking'})!`);
+    addToast(`Created "${finalName}" (${TRACKING_MODE_SHORT_LABELS[selectedTrackingMode]})`, 'success', 'Projects');
+    setNameTouched(false);
     setNewProjectName('');
   };
 
@@ -470,667 +514,773 @@ export function ProjectManagerView() {
         )}
       </AnimatePresence>
 
-      {/* Top Header */}
-      <header className={`h-16 border-b px-6 flex items-center justify-between shrink-0 ${t.isLight ? 'bg-white border-gray-200' : 'bg-[#121214] border-[#222226]'}`}>
-        <div className="flex items-center gap-4">
-          <PapARForgeLogo size="md" showBadge={true} />
-          <span className="hidden sm:inline-block text-[10px] uppercase tracking-widest px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-400 font-bold border border-blue-500/20">
-            Projects Manager
-          </span>
+      {/* Hidden Import Input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileImport}
+        accept=".json"
+        className="hidden"
+      />
+
+      {/* Clean Top Header with Tabbed Hub Switcher */}
+      <header
+        className={`sticky top-0 z-30 h-14 border-b px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 backdrop-blur-md ${
+          t.isLight ? 'bg-white/95 border-zinc-200' : 'bg-[#0F0F13]/95 border-white/[0.08]'
+        }`}
+      >
+        <div className="flex items-center gap-4 min-w-0">
+          <PapARForgeLogo size="sm" showBadge={false} />
+
+          {/* Segmented Tab Navigation */}
+          <nav
+            aria-label="Projects navigation"
+            className={`hidden md:flex items-center p-0.5 rounded-lg border ${
+              t.isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-white/[0.04] border-white/[0.08]'
+            }`}
+          >
+            {([
+              { id: 'saved', label: 'Saved', count: projectsList.length },
+              { id: 'new', label: 'New Project' },
+              { id: 'templates', label: 'Templates', count: builtinTemplates.length + customTemplates.length },
+            ] as const).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    active
+                      ? (t.isLight
+                          ? 'bg-white text-zinc-900 shadow-xs'
+                          : 'bg-white/[0.12] text-white')
+                      : (t.isLight
+                          ? 'text-zinc-600 hover:text-zinc-900'
+                          : 'text-zinc-400 hover:text-zinc-100')
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {'count' in tab && (
+                    <span className="text-[10px] font-mono tabular-nums opacity-60">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <div className="flex items-center gap-3">
-          {user && (
-            <div className={`hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${t.isLight ? 'bg-gray-100 border-gray-200 text-gray-700' : 'bg-[#1C1C20] border-[#2E2E35] text-gray-300'}`}>
-              <UserIcon size={14} className="text-blue-400" />
-              <span>{user.username}</span>
-              {user.role === 'admin' && (
-                <span className="bg-purple-500/20 text-purple-400 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">Admin</span>
-              )}
-            </div>
-          )}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              t.isLight
+                ? 'bg-white hover:bg-zinc-50 border-zinc-200 text-zinc-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.1] text-zinc-200'
+            }`}
+            title="Import .json project"
+          >
+            <Upload size={13} />
+            <span className="hidden lg:inline">Import .JSON</span>
+          </button>
 
-          <button 
+          <button
+            type="button"
             onClick={() => setIsOnboardingModalOpen(true)}
-            className={`flex items-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold transition-all cursor-pointer shadow-sm ${
-              t.isLight 
-                ? 'bg-blue-50 text-blue-600 hover:bg-blue-100 border-blue-200' 
-                : 'bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border-blue-500/30'
+            className={`p-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1.5 border rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              t.isLight
+                ? 'bg-white hover:bg-zinc-50 border-zinc-200 text-zinc-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.1] text-zinc-200'
             }`}
-            title="Open Interactive WebAR Onboarding Guide"
+            title="Quick Guide"
           >
-            <BookOpen size={14} />
-            <span className="hidden sm:inline">Quick Guide</span>
+            <BookOpen size={13} />
+            <span className="hidden lg:inline">Guide</span>
           </button>
 
-          <button 
-            onClick={() => setShowTemplatesLibrary(true)}
-            className={`flex items-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold transition-all cursor-pointer shadow-sm ${
-              t.isLight 
-                ? 'bg-purple-50 text-purple-600 hover:bg-purple-100 border-purple-200' 
-                : 'bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border-purple-500/30'
+          <button
+            type="button"
+            onClick={() => {
+              const next = editorTheme === 'dark' ? 'light' : 'dark';
+              toggleEditorTheme();
+              addToast(`Switched to ${next === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
+            }}
+            className={`p-1.5 border rounded-lg transition-colors cursor-pointer ${
+              t.isLight
+                ? 'bg-white hover:bg-zinc-100 border-zinc-200 text-zinc-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200'
             }`}
-            title="Browse Interactive 3D Templates Showcase & Previews"
+            title={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme (Alt+Shift+T)`}
+            aria-label={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme`}
           >
-            <LayoutTemplate size={14} />
-            <span className="hidden sm:inline">Templates Showcase</span>
+            {editorTheme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
 
-          <button 
-            onClick={toggleEditorTheme}
-            className={`p-2 border rounded-lg transition-colors shadow-sm ${t.isLight ? 'bg-gray-100 hover:bg-gray-200 border-gray-300 text-gray-700' : 'bg-[#1C1C20] hover:bg-[#25252A] border-[#2E2E35] text-gray-300'}`}
-            title={editorTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          >
-            {editorTheme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-indigo-400" />}
-          </button>
-
-          <button 
+          <button
+            type="button"
             onClick={logout}
-            className="flex items-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 border-red-500/20 transition-all cursor-pointer"
+            className={`p-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1.5 border rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              t.isLight
+                ? 'text-red-600 bg-red-50 hover:bg-red-100 border-red-200'
+                : 'text-red-400 bg-red-500/10 hover:bg-red-500/20 border-red-500/20'
+            }`}
             title="Sign Out"
           >
-            <LogOut size={14} />
-            <span className="hidden xs:inline">Sign Out</span>
+            <LogOut size={13} />
+            <span className="hidden xl:inline">Sign Out</span>
           </button>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex flex-col gap-10">
-        
-        {/* Hero Greeting Section */}
-        <section className={`p-8 rounded-3xl border relative overflow-hidden ${t.isLight ? 'bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 border-blue-100' : 'bg-gradient-to-r from-[#141418] via-[#16161D] to-[#12121A] border-[#2A2A35]'}`}>
-          <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
-          <div className="relative z-10 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 text-blue-500 text-xs font-bold border border-blue-500/20 mb-4">
-              <Sparkles size={14} />
-              <span>Spatial AR Creation Hub</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">
-              {user ? `Welcome back, ${user.username}!` : 'Welcome to AR Forge!'}
-            </h2>
-            <p className={`text-sm sm:text-base leading-relaxed ${t.isLight ? 'text-gray-600' : 'text-[#999]'}`}>
-              Select an existing AR experience to edit or start fresh by picking a template below. The 3D editor will boot seamlessly as soon as you open a project.
-            </p>
-          </div>
-        </section>
-
-        {/* Section 1: Create New Project */}
-        <section className="flex flex-col gap-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Plus className="text-blue-500" size={20} />
-              <h3 className="text-lg font-extrabold tracking-tight">Create New Project</h3>
-            </div>
-            
+      {/* Mobile Tab Bar */}
+      <div
+        className={`md:hidden flex border-b px-3 py-2 gap-1 ${
+          t.isLight ? 'bg-white border-zinc-200' : 'bg-[#0F0F13] border-white/[0.08]'
+        }`}
+      >
+        {([
+          { id: 'saved', label: `Saved (${projectsList.length})` },
+          { id: 'new', label: 'New Project' },
+          { id: 'templates', label: 'Templates' },
+        ] as const).map((tab) => {
+          const active = activeTab === tab.id;
+          return (
             <button
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${t.isLight ? 'bg-white hover:bg-gray-100 border-gray-300 text-gray-700 shadow-sm' : 'bg-[#18181C] hover:bg-[#222228] border-[#2C2C36] text-gray-300'}`}
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                active
+                  ? (t.isLight ? 'bg-zinc-900 text-white' : 'bg-white/[0.12] text-white')
+                  : (t.isLight ? 'text-zinc-600' : 'text-zinc-400')
+              }`}
             >
-              <Upload size={14} className="text-blue-400" />
-              <span>Import .JSON Project</span>
+              {tab.label}
             </button>
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              onChange={handleFileImport} 
-              accept=".json" 
-              className="hidden" 
-            />
-          </div>
+          );
+        })}
+      </div>
 
-          <form onSubmit={handleCreateProject} className="flex flex-col gap-5">
-            {/* MindAR Tracking Mode Selection Card */}
-            <div className={`p-4 rounded-2xl border flex flex-col gap-3 ${t.isLight ? 'bg-white border-gray-200' : 'bg-[#141418] border-[#24242C]'}`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Target className="text-blue-500" size={18} />
-                  <span className="font-bold text-sm">MindAR Spatial Tracking Mode</span>
-                </div>
-                <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-bold border border-blue-500/20">
-                  Publish Pipeline Ready
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {/* Image Tracking Option */}
-                <div 
-                  onClick={() => {
-                    setSelectedTrackingMode('image');
-                    setSelectedTargetMode('single');
-                  }}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
-                    selectedTrackingMode === 'image'
-                      ? 'border-blue-500 bg-blue-500/10 ring-2 ring-blue-500/20 shadow-md shadow-blue-500/10'
-                      : t.isLight ? 'bg-gray-50 border-gray-200 hover:border-gray-300' : 'bg-[#0A0A0C] border-[#222228] hover:border-[#33333D]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-bold text-xs">
-                      <ImageIcon size={16} className="text-blue-400" />
-                      <span>Image Target Tracking</span>
-                    </div>
-                    {selectedTrackingMode === 'image' && <Check size={14} className="text-blue-400 stroke-[3]" />}
-                  </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Track planar posters, packaging, business cards, or print media using MindAR Image recognition.
-                  </p>
-
-                  {/* Target Mode Sub-selection */}
-                  {selectedTrackingMode === 'image' && (
-                    <div className="flex items-center gap-2 mt-1 pt-2 border-t border-blue-500/20" onClick={(e) => e.stopPropagation()}>
-                      <span className="text-[10px] font-semibold text-gray-400">Target Mode:</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTargetMode('single')}
-                        className={`px-2.5 py-1 rounded text-[10px] font-bold transition-all cursor-pointer ${
-                          selectedTargetMode === 'single'
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'bg-white/5 text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        Single Target
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTargetMode('multi')}
-                        className={`px-2.5 py-1 rounded text-[10px] font-bold transition-all cursor-pointer ${
-                          selectedTargetMode === 'multi'
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'bg-white/5 text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        Multi-Target
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Face Tracking Option */}
-                <div 
-                  onClick={() => setSelectedTrackingMode('face')}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
-                    selectedTrackingMode === 'face'
-                      ? 'border-purple-500 bg-purple-500/10 ring-2 ring-purple-500/20 shadow-md shadow-purple-500/10'
-                      : t.isLight ? 'bg-gray-50 border-gray-200 hover:border-gray-300' : 'bg-[#0A0A0C] border-[#222228] hover:border-[#33333D]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-bold text-xs">
-                      <Smile size={16} className="text-purple-400" />
-                      <span>Face Mesh Tracking</span>
-                    </div>
-                    {selectedTrackingMode === 'face' && <Check size={14} className="text-purple-400 stroke-[3]" />}
-                  </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Track 3D face mesh landmarks, hats, glasses, masks, and face filters in real-time.
-                  </p>
-                </div>
-
-                {/* Surface AR Tracking Option */}
-                <div 
-                  onClick={() => setSelectedTrackingMode('surface')}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
-                    selectedTrackingMode === 'surface'
-                      ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/20 shadow-md shadow-emerald-500/10'
-                      : t.isLight ? 'bg-gray-50 border-gray-200 hover:border-gray-300' : 'bg-[#0A0A0C] border-[#222228] hover:border-[#33333D]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-bold text-xs">
-                      <Box size={16} className="text-emerald-400" />
-                      <span>Surface AR Tracking</span>
-                    </div>
-                    {selectedTrackingMode === 'surface' && <Check size={14} className="text-emerald-400 stroke-[3]" />}
-                  </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Place 3D models onto physical floor, desk, table, or wall surfaces using WebXR hit-test.
-                  </p>
-                </div>
-
-                {/* World AR Tracking Option */}
-                <div 
-                  onClick={() => setSelectedTrackingMode('world')}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
-                    selectedTrackingMode === 'world'
-                      ? 'border-cyan-500 bg-cyan-500/10 ring-2 ring-cyan-500/20 shadow-md shadow-cyan-500/10'
-                      : t.isLight ? 'bg-gray-50 border-gray-200 hover:border-gray-300' : 'bg-[#0A0A0C] border-[#222228] hover:border-[#33333D]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-bold text-xs">
-                      <Globe size={16} className="text-cyan-400" />
-                      <span>World AR Tracking</span>
-                    </div>
-                    {selectedTrackingMode === 'world' && <Check size={14} className="text-cyan-400 stroke-[3]" />}
-                  </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Place spatial 3D objects anywhere in physical world space with 6DOF spatial location.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Templates Selector Header & Previews Trigger */}
-            <div className="flex items-center justify-between pt-2">
-              <div>
-                <h4 className="text-xs font-black uppercase tracking-wider font-mono text-gray-400">
-                  Select Starting Template
-                </h4>
-                <p className="text-[11px] text-gray-500">
-                  Choose a scaffold or explore full interactive 3D scene previews with simulated interactions.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowTemplatesLibrary(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-500/20 transition-all cursor-pointer shrink-0"
-              >
-                <Eye size={13} />
-                <span>3D Previews Showcase</span>
-              </button>
-            </div>
-
-            {/* Templates Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {/* Built-in Templates with Rich Visual 3D Previews */}
-              {builtinTemplates.map((tpl) => {
-                const isSelected = selectedTemplate === tpl.id;
-                return (
-                  <div
-                    key={tpl.id}
-                    onClick={() => setSelectedTemplate(tpl.id)}
-                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden group ${
-                      isSelected 
-                        ? 'border-blue-500 shadow-xl shadow-blue-500/15 ring-2 ring-blue-500/30 bg-blue-500/10' 
-                        : t.isLight ? 'bg-white border-gray-200 hover:border-blue-300 hover:shadow-lg' : 'bg-[#141418] border-[#24242C] hover:border-[#3A3A48] hover:bg-[#181820]'
-                    }`}
-                  >
-                    {/* Visual 3D Content-Reflective Preview Badge */}
-                    <div className="relative mb-3 rounded-xl overflow-hidden shadow-md">
-                      <TemplateVisualBadge templateId={tpl.id} size="md" />
-                      
-                      {/* Selection Checkmark Indicator */}
-                      {isSelected && (
-                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white/30 z-20 animate-in zoom-in-75 duration-150">
-                          <Check size={13} strokeWidth={3} />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <h4 className="font-bold text-sm text-white truncate">{tpl.name}</h4>
-                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/5 text-gray-400 border border-white/10 shrink-0">
-                          {tpl.badge}
-                        </span>
-                      </div>
-                      <p className={`text-xs leading-relaxed line-clamp-2 ${t.isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        {tpl.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Custom Admin Saved Templates */}
-              {customTemplates.map((ct) => {
-                const isSelected = selectedTemplate === ct.id;
-                return (
-                  <div
-                    key={ct.id}
-                    onClick={() => setSelectedTemplate(ct.id)}
-                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden group ${
-                      isSelected 
-                        ? 'border-purple-500 shadow-xl shadow-purple-500/15 ring-2 ring-purple-500/30 bg-purple-500/10' 
-                        : t.isLight ? 'bg-white border-purple-200 hover:border-purple-300 hover:shadow-lg' : 'bg-[#16141F] border-[#2A243A] hover:border-[#42365A] hover:bg-[#1C1828]'
-                    }`}
-                  >
-                    {/* Custom Template Visual Badge */}
-                    <div className="relative mb-3 rounded-xl overflow-hidden shadow-md">
-                      <TemplateVisualBadge templateId="custom" size="md" />
-                      
-                      <div className="absolute top-2 right-2 flex items-center gap-1 z-20">
-                        {user?.role === 'admin' && (
-                          <button
-                            onClick={(e) => handleDeleteCustomTemplate(ct.id, ct.name, e)}
-                            className="p-1 text-gray-400 hover:text-red-400 hover:bg-black/60 rounded-lg transition-colors cursor-pointer backdrop-blur-sm"
-                            title="Delete custom template"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                        {isSelected && (
-                          <div className="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white/30 animate-in zoom-in-75 duration-150">
-                            <Check size={13} strokeWidth={3} />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <h4 className="font-bold text-sm text-white truncate">{ct.name}</h4>
-                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">
-                          {ct.badge || 'Custom'}
-                        </span>
-                      </div>
-                      <p className={`text-xs leading-relaxed line-clamp-2 ${t.isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        {ct.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Project Name input + Submit */}
-            <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center gap-3 ${t.isLight ? 'bg-white border-gray-200' : 'bg-[#141418] border-[#24242C]'}`}>
-              <div className="flex-1 w-full relative">
+      {/* Main Content Area — Single Focused Tab */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+        {/* TAB 1: SAVED PROJECTS */}
+        {activeTab === 'saved' && (
+          <section className="flex flex-col gap-5">
+            {/* Search · Filter · Sort Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0 flex-1 max-w-md relative">
+                <Search size={14} className="absolute left-3 text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
-                  value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="Enter project name (e.g. My Next AR Scene)..."
-                  className={`w-full px-4 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all ${
-                    t.isLight ? 'bg-gray-50 border-gray-300 text-gray-900 placeholder-gray-400' : 'bg-[#0A0A0C] border-[#2A2A33] text-white placeholder-gray-600'
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search saved projects…"
+                  className={`w-full pl-9 pr-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 transition-colors ${
+                    t.isLight
+                      ? 'bg-white border-zinc-200 text-zinc-900 placeholder-zinc-400'
+                      : 'bg-[#131318] border-white/[0.1] text-white placeholder-zinc-500'
                   }`}
                 />
               </div>
-              <button
-                type="submit"
-                className="w-full sm:w-auto px-6 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold text-sm rounded-xl shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-              >
-                <Plus size={16} />
-                <span>Create & Open Project</span>
-              </button>
-            </div>
-          </form>
-        </section>
 
-        {/* Section 2: Existing Projects */}
-        <section className="flex flex-col gap-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <Folder className="text-blue-500" size={20} />
-              <h3 className="text-lg font-extrabold tracking-tight">Your Saved Projects</h3>
-              <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${t.isLight ? 'bg-gray-200 text-gray-700' : 'bg-[#22222A] text-gray-400'}`}>
-                {projectsList.length}
-              </span>
-            </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Tracking-Type Filter */}
+                <div
+                  className={`flex items-center p-0.5 rounded-lg border ${
+                    t.isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-[#131318] border-white/[0.08]'
+                  }`}
+                >
+                  {(['all', 'image', 'face', 'surface', 'world'] as const).map((mode) => {
+                    const active = trackingFilter === mode;
+                    const label =
+                      mode === 'all' ? 'All' : mode.charAt(0).toUpperCase() + mode.slice(1);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setTrackingFilter(mode)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? (t.isLight ? 'bg-white text-zinc-900 shadow-xs' : 'bg-white/[0.12] text-white')
+                            : (t.isLight ? 'text-zinc-600 hover:text-zinc-900' : 'text-zinc-400 hover:text-white')
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div className="relative max-w-xs w-full">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search projects..."
-                className={`w-full pl-9 pr-4 py-2 rounded-xl border text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all ${
-                  t.isLight ? 'bg-white border-gray-300 text-gray-900 placeholder-gray-400' : 'bg-[#141418] border-[#2A2A33] text-white placeholder-gray-600'
-                }`}
-              />
-            </div>
-          </div>
-
-          {filteredProjects.length === 0 ? (
-            <div className={`p-12 text-center rounded-3xl border flex flex-col items-center justify-center gap-3 ${t.isLight ? 'bg-white border-gray-200' : 'bg-[#141418] border-[#22222A]'}`}>
-              <Box size={40} className="text-gray-500 opacity-40" />
-              <h4 className="font-bold text-base">No projects found</h4>
-              <p className={`text-xs max-w-sm ${t.isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                {searchQuery ? `No project matches "${searchQuery}".` : 'Create your first project using the form above to start building AR scenes.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredProjects.map((proj) => {
-                const isRenaming = renamingProjectId === proj.id;
-                const pubInfo = getProjectPublishInfo(proj);
-                const isPublished = !!pubInfo.publishedProjectUrl;
-
-                return (
-                  <motion.div
-                    key={proj.id}
-                    layout
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className={`p-4 rounded-2xl border transition-all flex flex-col justify-between group hover:shadow-xl ${
-                      t.isLight ? 'bg-white border-gray-200 hover:border-blue-400' : 'bg-[#141418] border-[#22222A] hover:border-[#333342]'
+                {/* Sort Select */}
+                <div className="flex items-center gap-1.5">
+                  <SlidersHorizontal size={13} className="text-zinc-500" />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as any)}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs outline-none cursor-pointer ${
+                      t.isLight
+                        ? 'bg-white border-zinc-200 text-zinc-800'
+                        : 'bg-[#131318] border-white/[0.1] text-zinc-200'
                     }`}
                   >
-                    <div>
-                      {/* Top Header of Card & Space-Optimized Action Toolbar */}
-                      <div className="flex items-center justify-between gap-2 mb-2.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="p-2 rounded-xl bg-blue-500/10 text-blue-500 border border-blue-500/20 shrink-0">
-                            <Folder size={16} />
-                          </div>
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-mono text-gray-500 block truncate">
-                              {proj.id.substring(0, 10)}
-                            </span>
-                          </div>
-                        </div>
+                    <option value="updated">Recently Updated</option>
+                    <option value="newest">Newest Created</option>
+                    <option value="name">Name A–Z</option>
+                  </select>
+                </div>
 
-                        {/* Space-Optimized Icon Toolbar */}
-                        <div className={`flex items-center gap-0.5 p-1 rounded-xl border ${
-                          t.isLight ? 'bg-gray-50 border-gray-200' : 'bg-[#0E0E11] border-[#22222A]'
-                        }`}>
-                          {/* Publish Details Popup Trigger */}
-                          <button
-                            onClick={() => setPublishModalProject(proj)}
-                            className={`p-1.5 rounded-lg transition-all cursor-pointer relative ${
-                              isPublished 
-                                ? pubInfo.isPublishDisabled 
-                                  ? 'text-amber-400 hover:bg-amber-500/20' 
-                                  : 'text-emerald-400 hover:bg-emerald-500/20'
-                                : 'text-gray-400 hover:text-blue-400 hover:bg-gray-500/10'
-                            }`}
-                            title={isPublished ? (pubInfo.isPublishDisabled ? 'Experience Paused - Click for QR & Link' : 'Experience Live - Click for QR & Link') : 'Publish & Share WebAR'}
-                          >
-                            <Globe size={13} />
-                            {isPublished && (
-                              <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ${
-                                pubInfo.isPublishDisabled ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
-                              }`} />
-                            )}
-                          </button>
+                <span className="text-[11px] font-mono tabular-nums text-zinc-500 pl-1">
+                  {filteredProjects.length} / {projectsList.length}
+                </span>
 
-                          {/* Mobile AR QR Test */}
-                          <button
-                            onClick={() => openQRCodeModal({ id: proj.id, name: proj.name })}
-                            className="p-1.5 rounded-lg hover:bg-purple-500/10 text-purple-400 hover:text-purple-300 transition-colors cursor-pointer"
-                            title="Scan Dynamic QR Code for Mobile AR Live Test"
-                          >
-                            <QrCode size={13} />
-                          </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new')}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Plus size={13} />
+                  <span>New</span>
+                </button>
+              </div>
+            </div>
 
-                          {/* Rename */}
-                          <button
-                            onClick={() => {
-                              setRenamingProjectId(proj.id);
-                              setRenameValue(proj.name);
-                            }}
-                            className="p-1.5 rounded-lg hover:bg-gray-500/10 text-gray-400 hover:text-blue-400 transition-colors cursor-pointer"
-                            title="Rename Project"
-                          >
-                            <Edit2 size={13} />
-                          </button>
+            {filteredProjects.length === 0 ? (
+              <div
+                className={`py-16 px-6 text-center rounded-2xl border flex flex-col items-center gap-3 ${
+                  t.isLight ? 'bg-white border-zinc-200' : 'bg-[#121216] border-white/[0.08]'
+                }`}
+              >
+                <Box size={34} className="text-zinc-500 opacity-50" />
+                <h3 className="text-sm font-semibold">
+                  {projectsList.length === 0 ? 'No projects yet' : 'No matching projects'}
+                </h3>
+                <p className="text-xs text-zinc-500 max-w-sm">
+                  {projectsList.length === 0
+                    ? 'Create your first AR project to start building.'
+                    : 'Try clearing your search or switching the tracking filter.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (projectsList.length === 0) setActiveTab('new');
+                    else {
+                      setSearchQuery('');
+                      setTrackingFilter('all');
+                    }
+                  }}
+                  className="mt-1 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                >
+                  {projectsList.length === 0 ? 'Create New Project' : 'Reset Filters'}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredProjects.map((proj) => {
+                  const isRenaming = renamingProjectId === proj.id;
+                  const pubInfo = getProjectPublishInfo(proj);
+                  const isPublished = !!pubInfo.publishedProjectUrl;
+                  const projMode = resolveProjectTrackingMode(proj);
+                  const dateLabel = proj.updatedAt
+                    ? new Date(proj.updatedAt).toLocaleDateString()
+                    : 'Recent';
 
-                          {/* Export JSON */}
-                          <button
-                            onClick={() => handleExport(proj.id, proj.name)}
-                            className="p-1.5 rounded-lg hover:bg-gray-500/10 text-gray-400 hover:text-purple-400 transition-colors cursor-pointer"
-                            title="Export JSON"
-                          >
-                            <FileDown size={13} />
-                          </button>
-
-                          {/* Save as Template (Admin Users) */}
-                          {user?.role === 'admin' && (
-                            <button
-                              onClick={() => handleOpenSaveTemplateModal(proj)}
-                              className="p-1.5 rounded-lg hover:bg-purple-500/10 text-gray-400 hover:text-purple-300 transition-colors cursor-pointer"
-                              title="Save as Admin Template"
-                            >
-                              <LayoutTemplate size={13} />
-                            </button>
-                          )}
-
-                          {/* Delete */}
-                          <button
-                            onClick={() => setProjectToDelete({ id: proj.id, name: proj.name })}
-                            className="p-1.5 rounded-lg hover:bg-red-500/10 text-gray-400 hover:text-red-400 transition-colors cursor-pointer"
-                            title="Delete Project"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* 2D Snapshot Thumbnail Image / Visual Scene Preview */}
-                      <div 
+                  return (
+                    <article
+                      key={proj.id}
+                      className={`rounded-xl border overflow-hidden flex flex-col group transition-colors ${
+                        t.isLight
+                          ? 'bg-white border-zinc-200 hover:border-indigo-400'
+                          : 'bg-[#121217] border-white/[0.08] hover:border-indigo-400/50'
+                      }`}
+                    >
+                      {/* Thumbnail */}
+                      <div
                         onClick={() => handleOpenProject(proj.id)}
-                        className="relative w-full h-36 my-2.5 rounded-xl bg-[#08080B] border border-[#222228] overflow-hidden group/thumb cursor-pointer shadow-md flex items-center justify-center transition-all hover:border-blue-500/50"
+                        className={`relative w-full h-36 overflow-hidden cursor-pointer flex items-center justify-center border-b ${
+                          t.isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-[#09090D] border-white/[0.06]'
+                        }`}
                       >
                         {proj.thumbnail ? (
-                          <img 
-                            src={proj.thumbnail} 
-                            alt={proj.name} 
-                            className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300" 
+                          <img
+                            src={proj.thumbnail}
+                            alt={proj.name}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                           />
                         ) : (
-                          <div className="relative w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#14141A] to-[#0A0A0E] text-center p-3 select-none">
-                            <div className="absolute inset-0 bg-[radial-gradient(#2E2E3A_1px,transparent_1px)] [background-size:12px_12px] opacity-40" />
-                            <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-1.5 shadow-sm group-hover/thumb:scale-110 transition-transform">
-                              <Box size={20} />
-                            </div>
-                            <span className="text-[10px] font-bold text-gray-300 z-10">3D AR Scene Canvas</span>
-                            <span className="text-[9px] text-gray-500 font-mono z-10">Open to view & render snapshot</span>
+                          <Box size={28} className={t.isLight ? 'text-zinc-300' : 'text-zinc-700'} />
+                        )}
+                      </div>
+
+                      {/* Content */}
+                      <div className="p-3.5 flex flex-col gap-2.5 flex-1">
+                        {isRenaming ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              onBlur={() => handleRenameSubmit(proj.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleRenameSubmit(proj.id);
+                                if (e.key === 'Escape') setRenamingProjectId(null);
+                              }}
+                              autoFocus
+                              className={`flex-1 px-2 py-1 rounded-md border text-sm font-semibold outline-none focus:border-indigo-500 ${
+                                t.isLight
+                                  ? 'bg-zinc-50 border-indigo-400 text-zinc-900'
+                                  : 'bg-black/40 border-indigo-500 text-white'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onMouseDown={() => handleRenameSubmit(proj.id)}
+                              className="px-2 py-1 rounded-md bg-indigo-600 text-white text-[11px] font-medium cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenProject(proj.id)}
+                              className="text-left text-sm font-semibold truncate hover:text-indigo-500 transition-colors cursor-pointer"
+                              title={proj.name}
+                            >
+                              {proj.name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingProjectId(proj.id);
+                                setRenameValue(proj.name);
+                              }}
+                              className={`p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0 ${
+                                t.isLight
+                                  ? 'text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100'
+                                  : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                              }`}
+                              title="Quick Rename"
+                            >
+                              <Edit2 size={12} />
+                            </button>
                           </div>
                         )}
 
-                        {/* Tracking Mode Badge Overlay */}
-                        <div className="absolute top-2 left-2 z-10 flex items-center gap-1">
-                          <span className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-wider backdrop-blur-md border shadow-sm ${
-                            (proj as any).settings?.trackingMode === 'face'
-                              ? 'bg-purple-950/80 text-purple-300 border-purple-500/40'
-                              : (proj as any).settings?.trackingMode === 'surface'
-                                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40'
-                                : (proj as any).settings?.trackingMode === 'world'
-                                  ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40'
-                                  : 'bg-blue-950/80 text-blue-300 border-blue-500/40'
-                          }`}>
-                            {(proj as any).settings?.trackingMode === 'face'
-                              ? '👤 Face AR'
-                              : (proj as any).settings?.trackingMode === 'surface'
-                                ? '📐 Surface AR'
-                                : (proj as any).settings?.trackingMode === 'world'
-                                  ? '🌐 World AR'
-                                  : '🎯 Image AR'}
-                          </span>
+                        {/* Zero-pill crisp metadata line */}
+                        <div className="text-[11px] text-zinc-500 flex items-center gap-1.5 flex-wrap tabular-nums">
+                          <span>{TRACKING_MODE_SHORT_LABELS[projMode]}</span>
+                          <span>·</span>
+                          <span>{dateLabel}</span>
+                          {isPublished && (
+                            <>
+                              <span>·</span>
+                              <button
+                                type="button"
+                                onClick={() => setPublishModalProject(proj)}
+                                className={`cursor-pointer hover:underline ${
+                                  pubInfo.isPublishDisabled ? 'text-amber-500' : 'text-emerald-500'
+                                }`}
+                              >
+                                {pubInfo.isPublishDisabled ? 'Paused' : 'Live'}
+                              </button>
+                            </>
+                          )}
                         </div>
 
-                        {/* Hover Quick Open Overlay */}
-                        <div className="absolute inset-0 bg-blue-600/20 backdrop-blur-[2px] opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white font-bold text-xs">
-                          <Eye size={16} />
-                          <span>Open Project Editor</span>
+                        {/* Actions row */}
+                        <div
+                          className={`mt-auto pt-2.5 border-t flex items-center justify-between gap-1.5 ${
+                            t.isLight ? 'border-zinc-100' : 'border-white/[0.06]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicate(proj.id, proj.name)}
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                t.isLight
+                                  ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                              }`}
+                              title="Duplicate project"
+                            >
+                              <Copy size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openQRCodeModal({ id: proj.id, name: proj.name })}
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                t.isLight
+                                  ? 'text-zinc-500 hover:text-indigo-600 hover:bg-indigo-50'
+                                  : 'text-zinc-400 hover:text-indigo-300 hover:bg-white/[0.08]'
+                              }`}
+                              title="Share / QR Code"
+                            >
+                              <QrCode size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleExport(proj.id, proj.name)}
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                t.isLight
+                                  ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                              }`}
+                              title="Export .JSON"
+                            >
+                              <FileDown size={13} />
+                            </button>
+                            {user?.role === 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSaveTemplateModal(proj)}
+                                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                  t.isLight
+                                    ? 'text-zinc-500 hover:text-purple-600 hover:bg-purple-50'
+                                    : 'text-zinc-400 hover:text-purple-300 hover:bg-white/[0.08]'
+                                }`}
+                                title="Save as Template"
+                              >
+                                <BookmarkPlus size={13} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setProjectToDelete({ id: proj.id, name: proj.name })}
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                t.isLight
+                                  ? 'text-zinc-400 hover:text-red-600 hover:bg-red-50'
+                                  : 'text-zinc-500 hover:text-red-400 hover:bg-red-500/10'
+                              }`}
+                              title="Delete project"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenProject(proj.id)}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <span>Open</span>
+                            <ArrowRight size={12} />
+                          </button>
                         </div>
                       </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
 
-                      {/* Title & Metadata */}
-                      {isRenaming ? (
-                        <div className="flex items-center gap-2 mb-2">
-                          <input
-                            type="text"
-                            value={renameValue}
-                            onChange={(e) => setRenameValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleRenameSubmit(proj.id);
-                              if (e.key === 'Escape') setRenamingProjectId(null);
-                            }}
-                            autoFocus
-                            className={`w-full px-2.5 py-1 rounded-lg border text-sm font-bold focus:outline-none ${
-                              t.isLight ? 'bg-gray-100 border-blue-400 text-gray-900' : 'bg-[#0F0F12] border-blue-500 text-white'
-                            }`}
-                          />
-                          <button
-                            onClick={() => handleRenameSubmit(proj.id)}
-                            className="p-1 bg-blue-600 text-white rounded-lg text-xs font-bold px-2 cursor-pointer"
-                          >
-                            Save
-                          </button>
-                        </div>
-                      ) : (
-                        <h4 className="font-extrabold text-base tracking-tight mb-1 truncate" title={proj.name}>
-                          {proj.name}
-                        </h4>
-                      )}
+        {/* TAB 2: NEW PROJECT */}
+        {activeTab === 'new' && (
+          <form onSubmit={handleCreateProject} className="max-w-4xl mx-auto flex flex-col gap-6">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight">Create a new AR project</h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Choose a locked tracking mode for this project. Names auto-number by mode until you customize them.
+              </p>
+            </div>
 
-                      <div className={`flex items-center justify-between text-xs mb-3 ${t.isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        <span className="flex items-center gap-1">
-                          <Clock size={11} />
-                          {proj.updatedAt ? new Date(proj.updatedAt).toLocaleDateString() : 'Recent'}
-                        </span>
-
-                        {/* Compact WebAR Status Badge Button */}
-                        {isPublished ? (
-                          <button
-                            onClick={() => setPublishModalProject(proj)}
-                            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-bold transition-all cursor-pointer ${
-                              pubInfo.isPublishDisabled
-                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/20 hover:bg-amber-500/20'
-                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
-                            }`}
-                            title="Click for QR Code & Share link"
-                          >
-                            <Globe size={11} className={pubInfo.isPublishDisabled ? '' : 'animate-pulse'} />
-                            <span>{pubInfo.isPublishDisabled ? 'Paused' : 'Live WebAR'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => setPublishModalProject(proj)}
-                            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold text-gray-400 hover:text-blue-400 transition-colors cursor-pointer ${
-                              t.isLight ? 'bg-gray-100 border-gray-200' : 'bg-[#1A1A20] border-[#2A2A33]'
-                            }`}
-                          >
-                            <Globe size={10} />
-                            <span>Not Published</span>
-                          </button>
-                        )}
-                      </div>
+            {/* 4 Tracking Mode Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {([
+                {
+                  id: 'image',
+                  title: 'Image Target',
+                  desc: 'Posters, packaging, cards, or print media.',
+                  icon: ImageIcon,
+                },
+                {
+                  id: 'face',
+                  title: 'Face AR',
+                  desc: 'Glasses, hats, masks, and face landmark FX.',
+                  icon: Smile,
+                },
+                {
+                  id: 'surface',
+                  title: 'Surface AR',
+                  desc: 'Place objects on floors, desks, and walls.',
+                  icon: Box,
+                },
+                {
+                  id: 'world',
+                  title: 'World AR',
+                  desc: 'Room-scale 6DOF spatial placement.',
+                  icon: Globe,
+                },
+              ] as const).map((m) => {
+                const Icon = m.icon;
+                const active = selectedTrackingMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTrackingMode(m.id);
+                      if (m.id !== 'image') setSelectedTargetMode('single');
+                    }}
+                    className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
+                      active
+                        ? (t.isLight
+                            ? 'bg-indigo-50 border-indigo-500 ring-1 ring-indigo-500/30'
+                            : 'bg-indigo-500/12 border-indigo-400 ring-1 ring-indigo-400/30')
+                        : (t.isLight
+                            ? 'bg-white border-zinc-200 hover:border-zinc-300'
+                            : 'bg-[#121217] border-white/[0.08] hover:border-white/[0.18]')
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <Icon size={17} className={active ? 'text-indigo-500' : 'text-zinc-400'} />
+                      {active && <Check size={14} className="text-indigo-500" />}
                     </div>
-
-                    {/* Bottom Actions */}
-                    <div className="flex gap-2 pt-2 border-t border-dashed border-gray-500/20">
-                      <button
-                        onClick={() => handleDuplicate(proj.id, proj.name)}
-                        className={`py-2 px-3 rounded-xl font-bold text-xs border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                          t.isLight 
-                            ? 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700' 
-                            : 'bg-[#1C1C20] hover:bg-[#25252A] border-[#2E2E35] text-gray-300'
+                    <div className="text-sm font-semibold">{m.title}</div>
+                    <div className="text-[11px] text-zinc-500 leading-relaxed">{m.desc}</div>
+                    {m.id === 'image' && active && (
+                      <div
+                        className={`pt-2 mt-auto border-t flex items-center gap-1.5 ${
+                          t.isLight ? 'border-indigo-200' : 'border-indigo-400/20'
                         }`}
-                        title="Duplicate project"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Copy size={12} />
-                        <span>Duplicate</span>
-                      </button>
-                      
-                      <button
-                        onClick={() => handleOpenProject(proj.id)}
-                        className="flex-1 py-2 px-4 rounded-xl font-bold text-xs bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/10 transition-all flex items-center justify-center gap-1.5 group/btn cursor-pointer"
-                      >
-                        <span>Open Editor</span>
-                        <ArrowRight size={13} className="group-hover/btn:translate-x-1 transition-transform" />
-                      </button>
-                    </div>
-                  </motion.div>
+                        {(['single', 'multi'] as const).map((tm) => (
+                          <span
+                            key={tm}
+                            onClick={() => setSelectedTargetMode(tm)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                              selectedTargetMode === tm
+                                ? 'bg-indigo-600 text-white'
+                                : (t.isLight ? 'bg-white text-zinc-600' : 'bg-white/[0.06] text-zinc-400')
+                            }`}
+                          >
+                            {tm === 'single' ? 'Single' : 'Multi'}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
                 );
               })}
             </div>
-          )}
-        </section>
+
+            {/* Project Name + Starter Template + Submit */}
+            <div
+              className={`p-5 rounded-xl border flex flex-col gap-4 ${
+                t.isLight ? 'bg-white border-zinc-200' : 'bg-[#121217] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-400">Project Name</label>
+                  {nameTouched && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNameTouched(false);
+                        setNewProjectName(getNextDefaultProjectName(selectedTrackingMode, projectsList));
+                      }}
+                      className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+                    >
+                      Use default name
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => {
+                    setNameTouched(true);
+                    setNewProjectName(e.target.value);
+                  }}
+                  placeholder={getNextDefaultProjectName(selectedTrackingMode, projectsList)}
+                  className={`w-full px-3.5 py-2.5 rounded-lg border text-sm outline-none focus:border-indigo-500 transition-colors ${
+                    t.isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder-zinc-400'
+                      : 'bg-black/30 border-white/[0.1] text-white placeholder-zinc-500'
+                  }`}
+                />
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-zinc-400">Starter Template</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('templates')}
+                    className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    Browse all templates →
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[...builtinTemplates, ...customTemplates].slice(0, 6).map((tpl) => {
+                    const active = selectedTemplate === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplate(tpl.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 border-indigo-500 text-white'
+                            : (t.isLight
+                                ? 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]')
+                        }`}
+                      >
+                        {tpl.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                    t.isLight ? 'text-zinc-600 hover:text-zinc-900' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Upload size={13} />
+                  <span>Or import an existing .JSON file</span>
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Plus size={15} />
+                  <span>Create & Open</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* TAB 3: TEMPLATES */}
+        {activeTab === 'templates' && (
+          <section className="flex flex-col gap-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight">Templates</h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Start quickly with a pre-built AR scene or preview interactive 3D layouts.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={templateFilter}
+                  onChange={(e) => setTemplateFilter(e.target.value)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs outline-none cursor-pointer ${
+                    t.isLight
+                      ? 'bg-white border-zinc-200 text-zinc-800'
+                      : 'bg-[#131318] border-white/[0.1] text-zinc-200'
+                  }`}
+                >
+                  <option value="all">All Categories</option>
+                  {Array.from(
+                    new Set([...builtinTemplates, ...customTemplates].map((tpl) => tpl.badge || 'Custom'))
+                  ).map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatesLibrary(true)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                    t.isLight
+                      ? 'bg-white hover:bg-zinc-50 border-zinc-200 text-zinc-700'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200'
+                  }`}
+                >
+                  <Eye size={13} />
+                  <span>3D Showcase</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[...builtinTemplates, ...customTemplates]
+                .filter((tpl) => templateFilter === 'all' || (tpl.badge || 'Custom') === templateFilter)
+                .map((tpl) => {
+                  const isCustom = !!(tpl as any).isCustom;
+                  return (
+                    <article
+                      key={tpl.id}
+                      className={`rounded-xl border overflow-hidden flex flex-col transition-colors ${
+                        t.isLight
+                          ? 'bg-white border-zinc-200 hover:border-indigo-400'
+                          : 'bg-[#121217] border-white/[0.08] hover:border-indigo-400/50'
+                      }`}
+                    >
+                      <div className="relative">
+                        <TemplateVisualBadge templateId={isCustom ? 'custom' : tpl.id} size="md" />
+                        {isCustom && user?.role === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteCustomTemplate(tpl.id, tpl.name, e)}
+                            className="absolute top-2 right-2 p-1.5 rounded-md bg-black/60 text-zinc-300 hover:text-red-400 cursor-pointer"
+                            title="Delete custom template"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="p-4 flex flex-col gap-2 flex-1">
+                        <div className="text-sm font-semibold truncate">{tpl.name}</div>
+                        <div className="text-[11px] text-zinc-500">
+                          {tpl.badge || 'Custom'}
+                          {isCustom ? ' · Saved' : ''}
+                        </div>
+                        <p className="text-xs text-zinc-500 leading-relaxed line-clamp-2">
+                          {tpl.description}
+                        </p>
+                        <div className="mt-auto pt-3 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTemplate(tpl.id);
+                              setActiveTab('new');
+                              if (!nameTouched) {
+                                setNewProjectName(
+                                  getNextDefaultProjectName(selectedTrackingMode, projectsList)
+                                );
+                              }
+                            }}
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer transition-colors"
+                          >
+                            Use Template
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowTemplatesLibrary(true)}
+                            className={`py-1.5 px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                              t.isLight
+                                ? 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200 text-zinc-700'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
+                            }`}
+                          >
+                            Preview
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* PUBLISH DETAILS POPUP MODAL */}

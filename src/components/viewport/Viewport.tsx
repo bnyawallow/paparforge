@@ -8,6 +8,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraController } from './CameraController';
 import { StudioFaceBust3D } from './face/StudioFaceBust3D';
 import { HybridStickerMesh3D } from './face/HybridStickerMesh3D';
+import { StudioEnvironment } from './StudioEnvironment';
 import {
   EditorScaleReferenceCues,
   EditorGhostPlacementReticle,
@@ -26,8 +27,8 @@ import { Overlay2DRenderer } from "./Overlay2DRenderer";
 import { SnapshotShareModal } from './SnapshotShareModal';
 import { PublicationModal } from './PublicationModal';
 import { BloomEffect } from './BloomEffect';
-import { Spline3DIconRenderer } from './Spline3DIconRenderer';
-import { Spline2DIconRenderer } from './Spline2DIconRenderer';
+import { Studio3DIconRenderer } from './Studio3DIconRenderer';
+import { Studio2DIconRenderer } from './Studio2DIconRenderer';
 import { MarkerConflictBanner } from '../toolbar/MarkerConflictBanner';
 import { SelectionMarquee } from './SelectionMarquee';
 import { SnapToGridMenu } from '../layout/SnapToGridMenu';
@@ -912,6 +913,7 @@ function LoadedGLTFModel({
   // Immediately reconcile and normalize glTF model root object to Z-up orientation upon instantiation
   const clonedScene = React.useMemo(() => {
     const cl = scene.clone();
+    cl.userData.__isGltfRoot = true;
     PivotNormalizationService.reconcileGLTFZUpOrientation(cl, isBillboard, isOriginallyZUp);
     PivotNormalizationService.normalizePivot(cl, isOriginallyZUp);
     return cl;
@@ -1675,20 +1677,46 @@ function LoadedGLTFModel({
     }
   });
 
-  const handleSubMeshClick = (e: any) => {
-    if (!isPreviewMode) {
-      e.stopPropagation();
-      selectObject(id);
-      if (e.object && clonedScene) {
-        const path = findIndexPathForObject(clonedScene, e.object);
-        if (path) {
-          useEditorStore.getState().updateObject(id, {
-            properties: {
-              ...useEditorStore.getState().objects[id]?.properties,
-              selectedSubObjectPath: path
-            }
-          });
-        }
+  const handleModelClick = (e: any) => {
+    if (isPreviewMode) return;
+    e.stopPropagation();
+    const state = useEditorStore.getState();
+    const curObj = state.objects[id];
+    selectObject(id);
+    if (curObj?.properties?.selectedSubObjectPath) {
+      state.updateObject(id, {
+        properties: {
+          ...curObj.properties,
+          selectedSubObjectPath: null,
+        },
+      });
+    }
+    state.setSelectedSubMesh(null);
+  };
+
+  const handleSubMeshDoubleClick = (e: any) => {
+    if (isPreviewMode) return;
+    e.stopPropagation();
+    const state = useEditorStore.getState();
+    selectObject(id);
+    if (e.object && clonedScene) {
+      const path = findIndexPathForObject(clonedScene, e.object);
+      if (path) {
+        const mat = Array.isArray(e.object.material) ? e.object.material[0] : e.object.material;
+        const meshName = (e.object.name || '').trim() || `Sub-Mesh ${path}`;
+        state.updateObject(id, {
+          properties: {
+            ...state.objects[id]?.properties,
+            selectedSubObjectPath: path,
+          },
+        });
+        state.setSelectedSubMesh({
+          objectId: id,
+          meshKey: path,
+          meshName,
+          materialName: mat?.name || undefined,
+        });
+        state.addToast(`Selected sub-mesh "${meshName}"`, 'info', 'Sub-Mesh');
       }
     }
   };
@@ -1699,7 +1727,8 @@ function LoadedGLTFModel({
         ref={group} 
         object={clonedScene} 
         position={[offsetVector.x, offsetVector.y, offsetVector.z]} 
-        onClick={handleSubMeshClick}
+        onClick={handleModelClick}
+        onDoubleClick={handleSubMeshDoubleClick}
       />
     </group>
   );
@@ -2129,7 +2158,7 @@ function TexturedMaterial({ properties, defaultColor, objectId }: { properties: 
   const emissiveColor = properties.emissiveColor || '#000000';
   const emissiveIntensity = properties.emissiveIntensity ?? 0;
   
-  // Advanced clearcoat / transmission / Spline 3D physical features
+  // Advanced clearcoat / transmission / physical material features
   const clearcoat = properties.clearcoat ?? 0;
   const clearcoatRoughness = properties.clearcoatRoughness ?? 0.1;
   const transmission = properties.transmission ?? 0;
@@ -4392,9 +4421,9 @@ function ObjectRenderer({ id }: { id: string }) {
       case 'hotspot':
         return <Hotspot3DRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
       case 'icon':
-        return <Spline3DIconRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
+        return <Studio3DIconRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
       case 'icon2d':
-        return <Spline2DIconRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
+        return <Studio2DIconRenderer obj={obj} isPreviewMode={isPreviewMode} onInteract={handleInteract} />;
       default:
         return null;
     }
@@ -5706,13 +5735,75 @@ function SelectionHighlight3D() {
   );
 }
 
+const _glowTextureCache: Record<string, THREE.CanvasTexture> = {};
+function getRadialGlowTexture(hexColor: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (_glowTextureCache[hexColor]) return _glowTextureCache[hexColor];
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, size * 0.14, half, half, half);
+  grad.addColorStop(0, `${hexColor}00`);
+  grad.addColorStop(0.55, `${hexColor}33`);
+  grad.addColorStop(0.76, `${hexColor}66`);
+  grad.addColorStop(0.88, `${hexColor}22`);
+  grad.addColorStop(1, `${hexColor}00`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  _glowTextureCache[hexColor] = tex;
+  return tex;
+}
+
+function findChildByIndexPath(root: THREE.Object3D, indexPath: string): THREE.Object3D | null {
+  const parts = indexPath.split('-').map(Number);
+  let cur: THREE.Object3D | null = root;
+  for (let i = 1; i < parts.length; i++) {
+    const idx = parts[i];
+    if (!cur || !cur.children || idx < 0 || idx >= cur.children.length) return null;
+    cur = cur.children[idx];
+  }
+  return cur;
+}
+
 function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObject; target: THREE.Object3D }) {
-  const [bounds, setBounds] = useState<{ center: [number, number, number]; size: [number, number, number]; is2D: boolean } | null>(null);
-  const prevRef = useRef<{ cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; is2D: boolean } | null>(null);
+  const editorTheme = useEditorStore((state) => state.editorTheme);
+  const selectedObjectIds = useEditorStore((state) => state.selectedObjectIds);
+  const isPrimary = selectedObjectIds[0] === id || selectedObjectIds.length === 1;
+  const isLocked = Boolean(obj.locked);
+  const subPath = obj.properties?.selectedSubObjectPath as string | null | undefined;
+
+  const [bounds, setBounds] = useState<{ center: [number, number, number]; size: [number, number, number]; minZ: number; is2D: boolean } | null>(null);
+  const prevRef = useRef<{ cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; minZ: number; is2D: boolean } | null>(null);
 
   useFrame(() => {
     if (!target) return;
-    const box = new THREE.Box3().setFromObject(target);
+    let measureTarget: THREE.Object3D = target;
+    if (subPath && obj.type === 'model') {
+      // Try locating the active sub-mesh inside the loaded model subtree
+      let found: THREE.Object3D | null = null;
+      target.traverse((node) => {
+        if (!found && node.userData && node.userData.__isGltfRoot) {
+          found = findChildByIndexPath(node, subPath);
+        }
+      });
+      if (!found) {
+        const direct = target.children.find((c) => c.children?.length > 0);
+        if (direct && direct.children[0]) {
+          found = findChildByIndexPath(direct.children[0], subPath);
+        }
+      }
+      if (found) measureTarget = found;
+    }
+
+    const box = new THREE.Box3().setFromObject(measureTarget);
     if (box.isEmpty()) return;
 
     const center = new THREE.Vector3();
@@ -5720,19 +5811,14 @@ function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObje
     box.getCenter(center);
     box.getSize(size);
 
-    const is2D = 
+    const is2D =
       ['plane', 'circle', 'image', 'imageTarget', 'text', 'button', 'icon2d', 'hudText', 'hudButton', 'hudImage', 'hudEmbed'].includes(obj.type) ||
       (obj.type === 'youtube' && obj.properties?.displayMode !== '3d') ||
-      size.z < 0.04;
+      size.z < 0.035;
 
-    size.x = Math.max(size.x, 0.1);
-    size.y = Math.max(size.y, 0.1);
-
-    if (is2D) {
-      size.z = 0.002; // Ultra-slim, planar boundary hugging the 2D surface
-    } else {
-      size.z = Math.max(size.z, 0.06);
-    }
+    size.x = Math.max(size.x, 0.08);
+    size.y = Math.max(size.y, 0.08);
+    size.z = is2D ? 0.002 : Math.max(size.z, 0.04);
 
     const prev = prevRef.current;
     if (
@@ -5743,7 +5829,8 @@ function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObje
       Math.abs(prev.cz - center.z) > 0.002 ||
       Math.abs(prev.sx - size.x) > 0.002 ||
       Math.abs(prev.sy - size.y) > 0.002 ||
-      Math.abs(prev.sz - size.z) > 0.002
+      Math.abs(prev.sz - size.z) > 0.002 ||
+      Math.abs(prev.minZ - box.min.z) > 0.002
     ) {
       prevRef.current = {
         cx: center.x,
@@ -5752,201 +5839,132 @@ function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObje
         sx: size.x,
         sy: size.y,
         sz: size.z,
-        is2D
+        minZ: box.min.z,
+        is2D,
       };
       setBounds({
         center: [center.x, center.y, center.z],
         size: [size.x, size.y, size.z],
-        is2D
+        minZ: box.min.z,
+        is2D,
       });
     }
   });
 
+  const isLight = editorTheme === 'light';
+  const accentHex = isLocked
+    ? (isLight ? '#d97706' : '#fbbf24')
+    : subPath
+      ? (isLight ? '#0891b2' : '#22d3ee')
+      : (isLight ? '#4f46e5' : '#818cf8');
+
+  const glowTex = useMemo(() => getRadialGlowTexture(accentHex), [accentHex]);
+
+  const is2D = bounds?.is2D ?? false;
+  const sx2d = bounds?.size[0] ?? 0.1;
+  const sy2d = bounds?.size[1] ?? 0.1;
+
+  const borderGeo = useMemo(() => {
+    if (!is2D) return null;
+    const plane = new THREE.PlaneGeometry(sx2d + 0.02, sy2d + 0.02);
+    const edges = new THREE.EdgesGeometry(plane);
+    plane.dispose();
+    return edges;
+  }, [is2D, sx2d, sy2d]);
+
+  useEffect(() => {
+    return () => {
+      borderGeo?.dispose();
+    };
+  }, [borderGeo]);
+
   if (!bounds) return null;
 
   const [cx, cy, cz] = bounds.center;
-  const [sx, sy, sz] = bounds.size;
-  const hx = sx / 2;
-  const hy = sy / 2;
-  const hz = sz / 2;
+  const [sx, sy] = bounds.size;
 
-  const minDim = Math.min(sx, sy);
-  const legLen = Math.min(minDim * 0.25, 0.22);
-  const cornerThickness = Math.max(0.006, Math.min(0.016, minDim * 0.03));
-
-  const cyanColor = "#00f0ff";
-  const cyanGlow = "#38bdf8";
-
-  // Sleek, slim flat bounding frame for 2D objects (Figma/Spark AR precision style)
+  // Flat 2D elements: whisper-thin glowing perimeter hairline (no bulky corner cubes)
   if (bounds.is2D) {
     return (
-      <group position={[cx, cy, cz]} raycast={() => null}>
-        {/* Flat Perimeter Border */}
-        <mesh>
-          <boxGeometry args={[sx, sy, 0.001]} />
-          <meshBasicMaterial color={cyanColor} wireframe transparent opacity={0.6} />
-        </mesh>
-
-        {/* Subtle Semi-transparent Planar Tint */}
-        <mesh>
-          <planeGeometry args={[sx, sy]} />
-          <meshBasicMaterial color={cyanColor} transparent opacity={0.03} side={THREE.DoubleSide} />
-        </mesh>
-
-        {/* 4 Flat Precision Corner L-Brackets */}
-        {[-1, 1].map((signX) =>
-          [-1, 1].map((signY) => {
-            const vx = signX * hx;
-            const vy = signY * hy;
-            const key = `${signX}-${signY}`;
-
-            return (
-              <group key={key} position={[vx, vy, 0.001]}>
-                {/* Corner Node */}
-                <mesh>
-                  <boxGeometry args={[cornerThickness * 1.6, cornerThickness * 1.6, 0.002]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-                {/* Flat X Leg */}
-                <mesh position={[-signX * legLen / 2, 0, 0]}>
-                  <boxGeometry args={[legLen, cornerThickness, 0.002]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-                {/* Flat Y Leg */}
-                <mesh position={[0, -signY * legLen / 2, 0]}>
-                  <boxGeometry args={[cornerThickness, legLen, 0.002]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-              </group>
-            );
-          })
+      <group position={[cx, cy, cz + 0.002]} raycast={() => null}>
+        {borderGeo && (
+          <lineSegments geometry={borderGeo}>
+            <lineBasicMaterial
+              color={accentHex}
+              transparent
+              opacity={isPrimary ? 0.85 : 0.45}
+              depthTest={false}
+            />
+          </lineSegments>
         )}
-
-        {/* Center Pivot Reticle Crosshair (Middle & Centered) */}
-        <group position={[0, 0, 0.001]}>
-          <mesh>
-            <boxGeometry args={[Math.min(0.03, minDim * 0.12), cornerThickness * 0.7, 0.002]} />
-            <meshBasicMaterial color={cyanGlow} />
-          </mesh>
-          <mesh>
-            <boxGeometry args={[cornerThickness * 0.7, Math.min(0.03, minDim * 0.12), 0.002]} />
-            <meshBasicMaterial color={cyanGlow} />
-          </mesh>
-          <mesh>
-            <circleGeometry args={[cornerThickness * 0.9, 16]} />
-            <meshBasicMaterial color={cyanColor} side={THREE.DoubleSide} />
-          </mesh>
-        </group>
+        <mesh>
+          <planeGeometry args={[sx + 0.015, sy + 0.015]} />
+          <meshBasicMaterial
+            color={accentHex}
+            transparent
+            opacity={isLight ? 0.06 : 0.08}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
       </group>
     );
   }
 
-  // 3D Object Bounding Cage
+  // Minimal 3D floor contact ring + soft radial glow halo (zero wireframe boxes)
+  const radius = Math.max(0.14, Math.hypot(sx, sy) * 0.56);
+  const ringThickness = Math.max(0.012, Math.min(0.032, radius * 0.035));
+  const ringZ = bounds.minZ + 0.004;
+
   return (
-    <group position={[cx, cy, cz]} raycast={() => null}>
-      {/* 3D Hairline Box Outline */}
-      <mesh>
-        <boxGeometry args={[sx, sy, sz]} />
-        <meshBasicMaterial color={cyanColor} wireframe transparent opacity={0.35} />
-      </mesh>
-
-      {/* 8 Vertices with 3D L-Brackets */}
-      {[-1, 1].map((signX) =>
-        [-1, 1].map((signY) =>
-          [-1, 1].map((signZ) => {
-            const vx = signX * hx;
-            const vy = signY * hy;
-            const vz = signZ * hz;
-            const key = `${signX}-${signY}-${signZ}`;
-
-            return (
-              <group key={key} position={[vx, vy, vz]}>
-                {/* Vertex Corner Knob */}
-                <mesh>
-                  <boxGeometry args={[cornerThickness * 1.8, cornerThickness * 1.8, cornerThickness * 1.8]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-
-                {/* X Bracket Leg */}
-                <mesh position={[-signX * legLen / 2, 0, 0]}>
-                  <boxGeometry args={[legLen, cornerThickness, cornerThickness]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-
-                {/* Y Bracket Leg */}
-                <mesh position={[0, -signY * legLen / 2, 0]}>
-                  <boxGeometry args={[cornerThickness, legLen, cornerThickness]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-
-                {/* Z Bracket Leg */}
-                <mesh position={[0, 0, -signZ * legLen / 2]}>
-                  <boxGeometry args={[cornerThickness, cornerThickness, legLen]} />
-                  <meshBasicMaterial color={cyanColor} />
-                </mesh>
-              </group>
-            );
-          })
-        )
+    <group position={[cx, cy, ringZ]} raycast={() => null}>
+      {/* Soft radial ground glow halo */}
+      {glowTex && (
+        <mesh>
+          <planeGeometry args={[radius * 2.55, radius * 2.55]} />
+          <meshBasicMaterial
+            map={glowTex}
+            transparent
+            opacity={isPrimary ? (isLight ? 0.55 : 0.72) : 0.35}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
       )}
 
-      {/* 3D Base Ground Reticle at z = -hz */}
-      <group position={[0, 0, -hz]}>
-        <mesh rotation={[0, 0, 0]}>
-          <ringGeometry args={[Math.min(hx, hy) * 0.55, Math.min(hx, hy) * 0.55 + 0.018, 32]} />
-          <meshBasicMaterial color={cyanGlow} transparent opacity={0.7} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh>
-          <circleGeometry args={[Math.min(0.04, minDim * 0.08), 16]} />
-          <meshBasicMaterial color={cyanColor} side={THREE.DoubleSide} />
-        </mesh>
-      </group>
+      {/* Primary crisp contact ring */}
+      <mesh>
+        <ringGeometry args={[radius - ringThickness, radius, 64]} />
+        <meshBasicMaterial
+          color={accentHex}
+          transparent
+          opacity={isPrimary ? 0.88 : 0.45}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* Subtle inner echo hairline ring */}
+      <mesh>
+        <ringGeometry args={[radius * 0.82 - ringThickness * 0.4, radius * 0.82, 64]} />
+        <meshBasicMaterial
+          color={accentHex}
+          transparent
+          opacity={isPrimary ? 0.24 : 0.12}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
     </group>
   );
 }
 
+/**
+ * Duplicate Scale-mode wireframe cube retired in favor of the minimal floor contact
+ * ring and live W × H × D dimensions shown inside the bottom status bar.
+ */
 function ScaleSnapGridVisualizer() {
-  const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
-  const transformMode = useEditorStore((state) => state.transformMode);
-  const isPreviewMode = useEditorStore((state) => state.isPreviewMode);
-  const scaleSnapEnabled = useEditorStore((state) => (state as any).scaleSnapEnabled ?? true);
-  const scaleSnapIncrement = useEditorStore((state) => (state as any).scaleSnapIncrement ?? 0.1);
-  const scaleGridVisualEnabled = useEditorStore((state) => (state as any).scaleGridVisualEnabled ?? true);
-  const objects = useEditorStore((state) => state.objects);
-
-  if (isPreviewMode || !selectedObjectId || !scaleGridVisualEnabled) return null;
-
-  const targetObj = objects[selectedObjectId];
-  if (!targetObj || targetObj.type === 'imageTarget' || targetObj.locked || targetObj.type.startsWith('hud')) return null;
-
-  // Render visual snap grid only when actively in scale mode
-  if (transformMode !== 'scale') return null;
-
-  const bbox = getObjectBoundingBox(targetObj);
-  const pos = bbox.center;
-  const size = bbox.size;
-
-  const currentScale = new THREE.Vector3(...(targetObj.scale || [1, 1, 1]));
-  const snapResult = computeGizmoScaleSnap(currentScale, selectedObjectId, objects, scaleSnapIncrement);
-
-  const w = Math.max(0.06, size.x);
-  const h = Math.max(0.06, size.y);
-  const d = Math.max(0.06, size.z);
-
-  return (
-    <group position={[pos.x, pos.y, pos.z]}>
-      {/* Clean Bounding Box Scale Wireframe without obstructing text callouts */}
-      <lineSegments>
-        <edgesGeometry args={[new THREE.BoxGeometry(w, h, d)]} />
-        <lineBasicMaterial 
-          color={snapResult.isSnapped ? "#c084fc" : "#38bdf8"} 
-          linewidth={2} 
-          transparent 
-          opacity={snapResult.isSnapped ? 0.95 : 0.65} 
-        />
-      </lineSegments>
-    </group>
-  );
+  return null;
 }
 
 function ZUpAxisHead({
@@ -6127,50 +6145,82 @@ function AutoSceneLightingEngine() {
 
   const hdrEnabled = settings.hdrEnvironmentEnabled ?? true;
   const hdrPreset = settings.hdrPreset || 'studio';
-  const hdrBackground = settings.hdrBackgroundEnabled ?? false;
+  const hdrIntensity = settings.hdrEnvironmentIntensity ?? 0.85;
+  const bgMode = settings.sceneBackgroundMode || (settings.hdrBackgroundEnabled ? 'hdri' : 'gradient');
+  const hdrBackground = bgMode === 'hdri';
   const hdrType = settings.hdrEnvironmentType || 'preset';
   const hdrUrl = settings.hdrEnvironmentUrl;
 
+  const lightingPreset = settings.lightingPreset || 'studio';
+  const presetConfig = useMemo(() => {
+    switch (lightingPreset) {
+      case 'daylight':
+        return { ambient: 0.72, ambientColor: '#f0f7ff', key: 1.65, keyColor: '#fff9ef', fill: 0.7, fillColor: '#dbeafe', rim: 0.6, rimColor: '#fef9c3', keyPos: [12, 16, 14] as [number, number, number] };
+      case 'sunset':
+        return { ambient: 0.5, ambientColor: '#ffe4d6', key: 1.55, keyColor: '#ffb07c', fill: 0.55, fillColor: '#c4b5fd', rim: 0.9, rimColor: '#fda4af', keyPos: [-12, 10, 6] as [number, number, number] };
+      case 'soft':
+        return { ambient: 0.88, ambientColor: '#f5f7fc', key: 1.05, keyColor: '#ffffff', fill: 0.78, fillColor: '#e9effc', rim: 0.55, rimColor: '#f3e8ff', keyPos: [8, 12, 12] as [number, number, number] };
+      case 'studio':
+      default:
+        return { ambient: materialAnalysis.hasGlass ? 0.72 : 0.55, ambientColor: '#ffffff', key: materialAnalysis.hasMetallic ? 1.65 : 1.35, keyColor: '#ffffff', fill: 0.65, fillColor: '#e0f2fe', rim: 0.75, rimColor: '#f5e8ff', keyPos: [10, 15, 10] as [number, number, number] };
+    }
+  }, [lightingPreset, materialAnalysis.hasGlass, materialAnalysis.hasMetallic]);
+
+  const ambientIntensity = settings.ambientIntensity ?? presetConfig.ambient;
+  const ambientColor = settings.ambientColor || presetConfig.ambientColor;
+  const directionalIntensity = settings.directionalIntensity ?? presetConfig.key;
+  const directionalColor = settings.directionalColor || presetConfig.keyColor;
+  const directionalPosition = settings.directionalPosition || presetConfig.keyPos;
+  const shadowsEnabled = settings.shadowsEnabled ?? true;
+  const contactShadowsEnabled = settings.sceneContactShadowsEnabled ?? true;
+  const contactShadowsOpacity = settings.sceneContactShadowsOpacity ?? 0.42;
+
   return (
     <>
-      <ambientLight intensity={materialAnalysis.hasGlass ? 0.7 : 0.5} />
+      <ambientLight intensity={ambientIntensity} color={ambientColor} />
       <directionalLight
-        position={[10, 15, 10]}
-        intensity={materialAnalysis.hasMetallic ? 1.6 : 1.3}
-        castShadow
+        position={directionalPosition}
+        intensity={directionalIntensity}
+        color={directionalColor}
+        castShadow={shadowsEnabled}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
         shadow-bias={-0.0001}
       />
       <directionalLight
         position={[-10, 5, -10]}
-        intensity={0.6}
-        color="#e0f2fe"
+        intensity={presetConfig.fill}
+        color={presetConfig.fillColor}
       />
       <directionalLight
         position={[0, 10, -15]}
-        intensity={0.8}
-        color="#fdf4ff"
+        intensity={presetConfig.rim}
+        color={presetConfig.rimColor}
       />
 
       {hdrEnabled && (
-        <ErrorBoundary fallback={null}><Environment
-          files={hdrType === 'custom' ? hdrUrl : undefined}
-          preset={hdrType !== 'custom' ? (hdrPreset as any) : undefined}
-          background={hdrBackground}
-        /></ErrorBoundary>
+        <ErrorBoundary fallback={null}>
+          <Environment
+            files={hdrType === 'custom' ? hdrUrl : undefined}
+            preset={hdrType !== 'custom' ? (hdrPreset as any) : undefined}
+            environmentIntensity={hdrIntensity}
+            background={hdrBackground}
+          />
+        </ErrorBoundary>
       )}
 
-      <ContactShadows
-        position={[0, 0, -0.01]}
-        rotation-x={Math.PI}
-        opacity={0.55}
-        scale={20}
-        blur={2.5}
-        far={8}
-        resolution={512}
-        color="#000000"
-      />
+      {contactShadowsEnabled && settings.trackingMode !== 'face' && (
+        <ContactShadows
+          position={[0, 0, -0.009]}
+          rotation-x={Math.PI}
+          opacity={contactShadowsOpacity}
+          scale={22}
+          blur={2.8}
+          far={8}
+          resolution={512}
+          color="#0a0d14"
+        />
+      )}
     </>
   );
 }
@@ -7428,22 +7478,8 @@ export function Viewport() {
             <SelectionMarquee orbitControlsRef={orbitControlsRef} />
             <SceneRefCapturer sceneRef={sceneRef} />
             <AutoSceneLightingEngine />
+            <StudioEnvironment />
             <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={orbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
-            {!isPreviewMode && settings.trackingMode !== 'face' && (
-              <Grid 
-                position={[0, 0, -0.01]} 
-                args={[100, 100]} 
-                cellSize={1} 
-                cellThickness={1} 
-                cellColor="#333338" 
-                sectionSize={5} 
-                sectionThickness={1.5} 
-                sectionColor="#555562" 
-                fadeDistance={40} 
-                fadeStrength={1} 
-                rotation={[Math.PI / 2, 0, 0]}
-              />
-            )}
 
             {!isPreviewMode && (
               <>
@@ -7743,7 +7779,7 @@ export function Viewport() {
       {/* Contextual Floating Object Bar (Duplicate, Focus, Solo, Ground, Align, Hide, Lock, Delete) */}
       <ContextualObjectBar />
 
-      {/* Streamlined Spline-inspired Floating Viewport Dock */}
+      {/* Streamlined Floating Viewport Dock */}
       {!isPreviewMode && (
         <div className="hidden sm:block absolute bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-auto max-w-[96vw]">
           <div className="flex items-center gap-1 p-1.5 bg-[#121217]/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl shadow-black/80 font-sans text-xs select-none">
@@ -8006,7 +8042,7 @@ export function Viewport() {
         onRetake={() => captureARSnapshot()}
       />
 
-      {/* Spline 3D Publish & Export Center Modal */}
+      {/* Publish & Export Center Modal */}
       <PublicationModal
         isOpen={isPublicationModalOpen}
         onClose={() => setIsPublicationModalOpen(false)}

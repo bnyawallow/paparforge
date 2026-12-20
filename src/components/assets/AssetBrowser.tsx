@@ -54,9 +54,9 @@ import { SketchfabBrowser, CURATED_3D_ARCHIVE } from './SketchfabBrowser';
 import { CatalogBrowser } from './CatalogBrowser';
 import { OFFICIAL_ASSET_CATALOG } from '../../lib/assets/catalog';
 import { Asset, AssetType, FaceAnchorId, SceneObject } from '../../types';
-import { SPLINE_3D_ICONS, SplineIconMetadata } from '../viewport/Spline3DIconRenderer';
-import { SPLINE_2D_ICONS, Spline2DIconMetadata } from '../../lib/spline2DIcons';
-import { SPLINE_MATERIAL_PRESETS, getOptimizedARTextures, SplineMaterialPreset, GeneratedARTexture } from '../../lib/splineMaterials';
+import { STUDIO_3D_ICONS, StudioIconMetadata } from '../viewport/Studio3DIconRenderer';
+import { STUDIO_2D_ICONS, Studio2DIconMetadata } from '../../lib/studio2DIcons';
+import { STUDIO_MATERIAL_PRESETS, getOptimizedARTextures, StudioMaterialPreset, GeneratedARTexture } from '../../lib/studioMaterials';
 import { UI_KIT_PRESETS, UIKitPreset } from '../../lib/uiKits';
 import { TEXT_STYLE_PRESETS, TextStylePreset } from '../../lib/textStylesCollection';
 import { 
@@ -66,7 +66,7 @@ import {
   createObjectFromTypographyPreset, 
   DESIGN_FONTS 
 } from '../../lib/typographySystem';
-import { SPLINE_SOUND_PRESETS, playSplineSound, SplineSoundPreset } from '../../lib/splineSoundEngine';
+import { STUDIO_SOUND_PRESETS, playStudioSound, StudioSoundPreset } from '../../lib/studioSoundEngine';
 import { BUTTON_TEMPLATES, ButtonTemplate } from '../../lib/buttonTemplates';
 import { PRIMITIVE_TEMPLATES, PrimitiveTemplate } from '../../lib/primitiveTemplates';
 import { MEDIA_WIDGET_TEMPLATES, MediaWidgetTemplate } from '../../lib/mediaTemplates';
@@ -124,7 +124,7 @@ export function renderArchitecturalPreview(asset: ArchitecturalAsset | Real3DAss
   );
 }
 
-export function getSplineThumbnailStyle(name: string) {
+export function getStudioThumbnailStyle(name: string) {
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash);
@@ -669,6 +669,10 @@ export function AssetBrowser() {
     settings,
     isAssetBrowserOpen,
     setIsAssetBrowserOpen,
+    assetBrowserMode,
+    toggleAssetBrowserMode,
+    assetBrowserHeight,
+    setAssetBrowserHeight,
     replaceTargetObjectId,
     setReplaceTargetObjectId,
     replaceObjectAsset,
@@ -712,6 +716,30 @@ export function AssetBrowser() {
   const [recentAssets, setRecentAssets] = useState<any[]>([]);
   const [hasEverOpened, setHasEverOpened] = useState<boolean>(isAssetBrowserOpen);
   const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ discover: true });
+  const resizeDragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+
+  const handleDockResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    resizeDragRef.current = { startY: e.clientY, startHeight: assetBrowserHeight };
+    const handleMove = (ev: PointerEvent) => {
+      if (!resizeDragRef.current) return;
+      const delta = resizeDragRef.current.startY - ev.clientY;
+      const maxH = Math.min(680, Math.max(260, window.innerHeight - 120));
+      const next = Math.max(220, Math.min(maxH, resizeDragRef.current.startHeight + delta));
+      setAssetBrowserHeight(next);
+    };
+    const handleUp = () => {
+      resizeDragRef.current = null;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'ns-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  };
 
   useEffect(() => {
     if (isAssetBrowserOpen && !hasEverOpened) {
@@ -721,6 +749,7 @@ export function AssetBrowser() {
 
   useEffect(() => {
     setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+    useEditorStore.setState((s) => (s.assetBrowserTab === activeTab ? s : { assetBrowserTab: activeTab }));
   }, [activeTab]);
 
   // Sync store asset tab if opened externally
@@ -745,7 +774,7 @@ export function AssetBrowser() {
   // Load Recents & Favorites
   useEffect(() => {
     try {
-      const storedRecent = localStorage.getItem('spline_recent_assets');
+      const storedRecent = localStorage.getItem('studio_recent_assets');
       if (storedRecent) {
         const parsed = JSON.parse(storedRecent);
         // Strip out any object thumbnails (serialized ReactNodes) that crash React
@@ -757,7 +786,7 @@ export function AssetBrowser() {
         });
         setRecentAssets(sanitized);
       }
-      const storedFavs = localStorage.getItem('spline_favorite_assets');
+      const storedFavs = localStorage.getItem('studio_favorite_assets');
       if (storedFavs) setFavorites(JSON.parse(storedFavs));
     } catch (e) {}
   }, []);
@@ -771,7 +800,7 @@ export function AssetBrowser() {
     setFavorites(prev => {
       const next = { ...prev, [id]: !prev[id] };
       try {
-        localStorage.setItem('spline_favorite_assets', JSON.stringify(next));
+        localStorage.setItem('studio_favorite_assets', JSON.stringify(next));
       } catch(e) {}
       return next;
     });
@@ -782,7 +811,7 @@ export function AssetBrowser() {
       const filtered = prev.filter(p => p.id !== item.id && p.name !== item.name);
       const updated = [{ ...item, lastUsed: Date.now() }, ...filtered].slice(0, 18);
       try {
-        localStorage.setItem('spline_recent_assets', JSON.stringify(updated));
+        localStorage.setItem('studio_recent_assets', JSON.stringify(updated));
       } catch(e) {}
       return updated;
     });
@@ -805,7 +834,7 @@ export function AssetBrowser() {
       setPlayingSoundId(null);
     } else {
       setPlayingSoundId(sound.id);
-      playSplineSound(sound.id);
+      playStudioSound(sound.id);
       setTimeout(() => {
         setPlayingSoundId(prev => prev === sound.id ? null : prev);
       }, 2500);
@@ -984,7 +1013,7 @@ export function AssetBrowser() {
     handleAssetAddedSuccess();
   };
 
-  const handleAdd3DIcon = (icon: SplineIconMetadata) => {
+  const handleAdd3DIcon = (icon: StudioIconMetadata) => {
     playCachedAudio('/sounds/click.wav', false, 0.4);
     if (replaceTargetObjectId && objects[replaceTargetObjectId]) {
       replaceObjectAsset(replaceTargetObjectId, {
@@ -1035,7 +1064,7 @@ export function AssetBrowser() {
     handleAssetAddedSuccess();
   };
 
-  const handleAdd2DIcon = (icon: Spline2DIconMetadata) => {
+  const handleAdd2DIcon = (icon: Studio2DIconMetadata) => {
     playCachedAudio('/sounds/click.wav', false, 0.4);
 
     if (replaceTargetObjectId && objects[replaceTargetObjectId]) {
@@ -1334,7 +1363,7 @@ export function AssetBrowser() {
     handleAssetAddedSuccess();
   };
 
-  const handleApplySplineMaterial = (preset: SplineMaterialPreset) => {
+  const handleApplyStudioMaterial = (preset: StudioMaterialPreset) => {
     playCachedAudio('/sounds/click.wav', false, 0.4);
     const targetId = replaceTargetObjectId || selectedObjectId;
     if (targetId && objects[targetId]) {
@@ -1423,8 +1452,8 @@ export function AssetBrowser() {
     addToRecentAssets({ id: tex.id, name: tex.name, type: 'Texture' });
   };
 
-  const handleAddSound = (sound: SplineSoundPreset) => {
-    playSplineSound(sound.id);
+  const handleAddSound = (sound: StudioSoundPreset) => {
+    playStudioSound(sound.id);
     if (selectedObjectId && objects[selectedObjectId]) {
       const target = objects[selectedObjectId];
       updateObject(selectedObjectId, {
@@ -1765,12 +1794,12 @@ export function AssetBrowser() {
       'primitives': PRIMITIVE_TEMPLATES.length,
       'media': MEDIA_WIDGET_TEMPLATES.length,
       'buttons': BUTTON_TEMPLATES.length,
-      'elements': SPLINE_3D_ICONS.length + SPLINE_2D_ICONS.length + PRESET_MODELS.length + PRIMITIVE_TEMPLATES.length,
+      'elements': STUDIO_3D_ICONS.length + STUDIO_2D_ICONS.length + PRESET_MODELS.length + PRIMITIVE_TEMPLATES.length,
       'ui-kits': UI_KIT_PRESETS.length,
       'text-styles': UNIFIED_TEXT_PRESETS.length,
-      'materials': SPLINE_MATERIAL_PRESETS.length,
+      'materials': STUDIO_MATERIAL_PRESETS.length,
       'textures': getOptimizedARTextures().length,
-      'audio': SPLINE_SOUND_PRESETS.length,
+      'audio': STUDIO_SOUND_PRESETS.length,
       'lighting': LIGHTING_PRESETS.length,
       'markers': MARKER_PRESETS.length,
       'sketchfab': SKETCHFAB_PRESETS.length,
@@ -1800,7 +1829,7 @@ export function AssetBrowser() {
       const found = PRESET_MODELS.find(m => m.id === asset.id || m.name === asset.name);
       if (found) handleAddPresetModel(found);
     } else if (asset.type === '3D Icon') {
-      const found = SPLINE_3D_ICONS.find(i => i.name === asset.name);
+      const found = STUDIO_3D_ICONS.find(i => i.name === asset.name);
       if (found) handleAdd3DIcon(found);
     } else if (asset.type === 'UI Kit') {
       const found = UI_KIT_PRESETS.find(p => p.id === asset.id);
@@ -1809,10 +1838,10 @@ export function AssetBrowser() {
       const found = TEXT_STYLE_PRESETS.find(t => t.id === asset.id);
       if (found) handleAddTextStyle(found);
     } else if (asset.type === 'Material') {
-      const found = SPLINE_MATERIAL_PRESETS.find(m => m.id === asset.id);
-      if (found) handleApplySplineMaterial(found);
+      const found = STUDIO_MATERIAL_PRESETS.find(m => m.id === asset.id);
+      if (found) handleApplyStudioMaterial(found);
     } else if (asset.type === 'Audio SFX') {
-      const found = SPLINE_SOUND_PRESETS.find(s => s.id === asset.id);
+      const found = STUDIO_SOUND_PRESETS.find(s => s.id === asset.id);
       if (found) handleAddSound(found);
     } else if (asset.type === 'Button') {
       const found = BUTTON_TEMPLATES.find(b => b.id === asset.id);
@@ -1830,20 +1859,46 @@ export function AssetBrowser() {
     ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
     : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8';
 
+  const isPopout = assetBrowserMode === 'popout';
+
   return (
     <div
       aria-hidden={!isAssetBrowserOpen}
+      onClick={(e) => {
+        if (isPopout && e.target === e.currentTarget) {
+          setIsAssetBrowserOpen(false);
+        }
+      }}
       className={
-        isAssetBrowserOpen
-          ? 'fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-0 sm:p-6'
-          : 'hidden pointer-events-none'
+        !isAssetBrowserOpen
+          ? 'hidden pointer-events-none'
+          : isPopout
+            ? 'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-sm p-2 sm:p-6 pointer-events-auto'
+            : 'fixed inset-x-0 bottom-7 z-[90] flex flex-col pointer-events-none'
       }
     >
-      <div className="w-full h-full sm:max-w-7xl sm:max-h-[90vh] rounded-none sm:rounded-2xl overflow-hidden border-0 sm:border border-white/10 bg-[#0F0F14] flex flex-col relative select-none shadow-[0_25px_80px_rgba(0,0,0,0.8)] ring-1 ring-white/5">
+      <div
+        style={isPopout ? undefined : { height: `${assetBrowserHeight}px` }}
+        className={
+          isPopout
+            ? 'pointer-events-auto w-full h-full sm:max-w-7xl sm:max-h-[86vh] flex flex-col relative select-none overflow-hidden rounded-2xl bg-[#0F0F14] border border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)]'
+            : 'pointer-events-auto w-full max-h-[75vh] flex flex-col relative select-none overflow-hidden bg-[#0F0F14] border-t border-white/15 shadow-[0_-12px_40px_rgba(0,0,0,0.45)]'
+        }
+      >
+        {/* Top Resize Handle (Docked Mode Only) */}
+        {!isPopout && (
+          <div
+            onPointerDown={handleDockResizeStart}
+            className="group relative h-2 w-full shrink-0 cursor-ns-resize bg-[#121217] hover:bg-blue-500/20 border-b border-white/5 flex items-center justify-center transition-colors z-30"
+            title="Drag to resize Asset Browser height"
+          >
+            <div className="w-10 h-0.5 rounded-full bg-white/25 group-hover:bg-blue-400 transition-colors" />
+          </div>
+        )}
         
         {/* Toast Notification */}
         {notification && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-2xl border border-white/20 z-50 flex items-center gap-2">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-2xl border border-white/20 z-50 flex items-center gap-2">
             <Sparkles size={13} className="text-yellow-300" />
             <span>{notification}</span>
           </div>
@@ -1851,9 +1906,9 @@ export function AssetBrowser() {
 
         {/* Replace Target Indicator Bar */}
         {replaceTargetObjectId && objects[replaceTargetObjectId] && (
-          <div className="bg-gradient-to-r from-cyan-950 via-blue-950 to-indigo-950 border-b border-cyan-500/30 px-5 py-2.5 flex items-center justify-between text-xs text-cyan-200 shrink-0">
-            <div className="flex items-center gap-2.5">
-              <RefreshCw size={14} className="text-cyan-400 animate-spin" style={{ animationDuration: '4s' }} />
+          <div className="bg-gradient-to-r from-cyan-950 via-blue-950 to-indigo-950 border-b border-cyan-500/30 px-4 py-2 flex items-center justify-between text-xs text-cyan-200 shrink-0">
+            <div className="flex items-center gap-2">
+              <RefreshCw size={13} className="text-cyan-400 animate-spin" style={{ animationDuration: '4s' }} />
               <span>
                 Replacing asset for <strong className="text-white font-bold">{objects[replaceTargetObjectId].name}</strong> — Click any asset to swap!
               </span>
@@ -1879,6 +1934,8 @@ export function AssetBrowser() {
           onClose={() => setIsAssetBrowserOpen(false)}
           density={density}
           onToggleDensity={() => setDensity(d => d === 'comfortable' ? 'compact' : 'comfortable')}
+          viewMode={assetBrowserMode}
+          onToggleViewMode={toggleAssetBrowserMode}
           filterChips={filterChipsForTab}
           activeFilterChip={activeFilterChip}
           onSelectFilterChip={setActiveFilterChip}
@@ -1908,6 +1965,7 @@ export function AssetBrowser() {
             activeTab={activeTab}
             onSelectTab={(tab) => {
               setActiveTab(tab);
+              useEditorStore.setState({ assetBrowserTab: tab });
             }}
             counts={categoryCounts}
           />
@@ -1925,7 +1983,7 @@ export function AssetBrowser() {
                 onAdd3DIcon={handleAdd3DIcon}
                 onAddUIKit={handleAddUIKit}
                 onAddTextStyle={handleAddTextStyle}
-                onApplyMaterial={handleApplySplineMaterial}
+                onApplyMaterial={handleApplyStudioMaterial}
                 onAddSound={handleAddSound}
                 onAddButtonTemplate={handleAddButtonTemplate}
                 onAddPrimitiveTemplate={handleAddPrimitiveTemplate}
@@ -2036,14 +2094,14 @@ export function AssetBrowser() {
                 )}
 
                 {/* 3D Icons & Models Matches */}
-                {SPLINE_3D_ICONS.some(i => i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.description.toLowerCase().includes(searchQuery.toLowerCase()) || (i.tags && i.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase())))) && (
+                {STUDIO_3D_ICONS.some(i => i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.description.toLowerCase().includes(searchQuery.toLowerCase()) || (i.tags && i.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase())))) && (
                   <section className="space-y-3">
                     <h4 className="text-xs font-bold text-pink-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Sparkles size={13} />
                       <span>3D Advertising Models & Icons</span>
                     </h4>
                     <div className={`grid ${gridColsClass} gap-3`}>
-                      {SPLINE_3D_ICONS
+                      {STUDIO_3D_ICONS
                         .filter(i => i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.description.toLowerCase().includes(searchQuery.toLowerCase()) || (i.tags && i.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase()))))
                         .map(icon => {
                           return (
@@ -2929,7 +2987,7 @@ export function AssetBrowser() {
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-bold text-white tracking-wide flex items-center gap-2">
                         <Sparkles size={15} className="text-pink-400" />
-                        <span>3D Spline Geometry Icons</span>
+                        <span>3D Geometry Icons</span>
                       </h3>
                       {/* Material Style Picker */}
                       <div className="flex items-center gap-1.5 bg-white/5 p-1 rounded-lg border border-white/5 text-[10px]">
@@ -2951,7 +3009,7 @@ export function AssetBrowser() {
                     </div>
 
                     <div className={`grid ${gridColsClass} gap-3`}>
-                      {SPLINE_3D_ICONS
+                      {STUDIO_3D_ICONS
                         .filter(i => {
                           if (!searchQuery) return true;
                           const q = searchQuery.toLowerCase();
@@ -3031,7 +3089,7 @@ export function AssetBrowser() {
                       <span>2D Vector Badges</span>
                     </h3>
                     <div className={`grid ${gridColsClass} gap-3`}>
-                      {SPLINE_2D_ICONS
+                      {STUDIO_2D_ICONS
                         .filter(i => !searchQuery || i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.category.toLowerCase().includes(searchQuery.toLowerCase()))
                         .map((icon) => (
                           <AssetCard
@@ -3390,7 +3448,7 @@ export function AssetBrowser() {
               <div className={activeTab === 'materials' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid ${gridColsClass} gap-3`}>
-                  {SPLINE_MATERIAL_PRESETS
+                  {STUDIO_MATERIAL_PRESETS
                     .filter(mat => {
                       const matchesSearch = !searchQuery || mat.name.toLowerCase().includes(searchQuery.toLowerCase()) || mat.category.toLowerCase().includes(searchQuery.toLowerCase());
                       const matchesFilter = activeFilterChip === 'All' || mat.category.toLowerCase().includes(activeFilterChip.toLowerCase());
@@ -3415,7 +3473,7 @@ export function AssetBrowser() {
                         description={mat.category}
                         isFavorite={!!favorites[mat.id]}
                         onToggleFavorite={() => toggleFavorite(mat.id)}
-                        onSelect={() => handleApplySplineMaterial(mat)}
+                        onSelect={() => handleApplyStudioMaterial(mat)}
                       />
                     ))}
                 </div>
@@ -3459,7 +3517,7 @@ export function AssetBrowser() {
               <div className={activeTab === 'audio' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid ${gridColsClass} gap-3`}>
-                  {SPLINE_SOUND_PRESETS
+                  {STUDIO_SOUND_PRESETS
                     .filter(sound => {
                       const matchesSearch = !searchQuery || sound.name.toLowerCase().includes(searchQuery.toLowerCase()) || sound.category.toLowerCase().includes(searchQuery.toLowerCase());
                       const matchesFilter = activeFilterChip === 'All' || sound.category.toLowerCase().includes(activeFilterChip.toLowerCase()) || (activeFilterChip.includes('UI') && sound.category.toLowerCase().includes('ui'));

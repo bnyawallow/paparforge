@@ -20,6 +20,7 @@ import { OnboardingModal } from '../onboarding/OnboardingModal';
 import { ProjectQRCodeModal } from '../qrcode/ProjectQRCodeModal';
 import { SnapToGridMenu } from '../layout/SnapToGridMenu';
 import { AlignmentMenu } from '../layout/AlignmentMenu';
+import { QuickAddMenu } from './QuickAddMenu';
 import { PapARForgeLogo } from '../common/PapARForgeLogo';
 import { useTheme } from '../../lib/theme';
 import { useNavigate } from 'react-router-dom';
@@ -91,6 +92,21 @@ export function Toolbar() {
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
   }, [showMoreMenu]);
+
+  useEffect(() => {
+    const onThemeShortcut = (e: KeyboardEvent) => {
+      if (!e.altKey || !e.shiftKey || e.key.toLowerCase() !== 't') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      e.preventDefault();
+      const nextTheme = useEditorStore.getState().editorTheme === 'dark' ? 'light' : 'dark';
+      toggleEditorTheme();
+      addToast(`Switched to ${nextTheme === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
+    };
+    window.addEventListener('keydown', onThemeShortcut);
+    return () => window.removeEventListener('keydown', onThemeShortcut);
+  }, [toggleEditorTheme, addToast]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -210,6 +226,8 @@ export function Toolbar() {
         <div className="hidden lg:flex items-center gap-1 shrink-0">
           {!isPreviewMode && (
             <>
+              <QuickAddMenu compact={true} align="left" />
+
               <button
                 onClick={() => useEditorStore.getState().openAssetBrowser('models')}
                 className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
@@ -311,6 +329,21 @@ export function Toolbar() {
             </button>
           </div>
 
+          {/* Theme Toggle (Dark / Light) */}
+          <button
+            type="button"
+            onClick={() => {
+              const nextTheme = editorTheme === 'dark' ? 'light' : 'dark';
+              toggleEditorTheme();
+              addToast(`Switched to ${nextTheme === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
+            }}
+            className={`p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
+            title={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme (Alt+Shift+T)`}
+            aria-label={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme`}
+          >
+            {editorTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+
           {/* Save */}
           <button
             onClick={() => {
@@ -322,8 +355,10 @@ export function Toolbar() {
             disabled={!hasUnsavedChanges}
             className={`p-1.5 rounded-md border transition-colors shrink-0 ${
               hasUnsavedChanges
-                ? 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-amber-300 cursor-pointer'
-                : 'border-transparent text-zinc-600 cursor-not-allowed'
+                ? (t.isLight
+                    ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-700 cursor-pointer'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-amber-300 cursor-pointer')
+                : 'border-transparent text-zinc-500 cursor-not-allowed'
             }`}
             title={hasUnsavedChanges ? 'Save changes' : 'All changes saved'}
           >

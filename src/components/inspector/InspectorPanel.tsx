@@ -1,5 +1,6 @@
 import { playCachedAudio } from '../../lib/audioManager';
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditorStore } from '../../store/useEditorStore';
 import { DEFAULT_ART_POSTER_TEXTURE, SAMPLE_TARGET_TEXTURES } from '../../lib/arTargetTexture';
 import { fileToDataUrl } from '../../lib/fileUtils';
@@ -14,6 +15,8 @@ import { PrintMediaPresetPicker } from '../ui/PrintMediaPresetPicker';
 import { useScrollMemory } from '../../lib/scrollMemory';
 import { FaceStickerInspectorSection } from './FaceStickerInspectorSection';
 import { FaceStudioInspectorSection } from './FaceStudioInspectorSection';
+import { ScenePropertiesPanel } from './ScenePropertiesPanel';
+import { FloatingInspectorFlyout } from './FloatingInspectorFlyout';
 import { FACE_LANDMARK_LIST } from '../../lib/face/faceLandmarks';
 
 function cubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
@@ -818,6 +821,7 @@ import {
   ChevronsUp,
   ChevronsDown,
   ChevronRight,
+  ChevronLeft,
   Edit2,
   Lightbulb,
   Folder,
@@ -1751,7 +1755,23 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
   const toggleUniformScaleLocked = useEditorStore((s) => s.toggleUniformScaleLocked);
   const setLinkAxes = (next: boolean) => useEditorStore.getState().setUniformScaleLocked(next);
   const selectionMetrics = useEditorStore((s) => s.selectionMetrics);
+  const editorTheme = useEditorStore((s) => s.editorTheme);
+  const [objectSubPanel, setObjectSubPanel] = useState<null | 'submesh' | 'material' | 'behavior' | 'animation' | 'interactions' | 'physics' | 'code'>(null);
+  const [inspectorAsideEl, setInspectorAsideEl] = useState<HTMLElement | null>(null);
+  const [flyoutBodyEl, setFlyoutBodyEl] = useState<HTMLDivElement | null>(null);
   const [showMarkerStudio, setShowMarkerStudio] = useState(false);
+
+  useEffect(() => {
+    setObjectSubPanel(null);
+  }, [selectedObjectId]);
+
+  const activeSubMeshPath = selectedObjectId ? objects[selectedObjectId]?.properties?.selectedSubObjectPath : undefined;
+  useEffect(() => {
+    if (activeSubMeshPath) {
+      setActiveFlyout('none');
+      setObjectSubPanel('submesh');
+    }
+  }, [activeSubMeshPath]);
   const [previewingPresetId, setPreviewingPresetId] = useState<string | null>(null);
   const [originalTextProps, setOriginalTextProps] = useState<any | null>(null);
 
@@ -3279,6 +3299,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
 
   return (
     <aside 
+      ref={setInspectorAsideEl}
+      data-inspector-sidebar="true"
       style={{ width: width ? `${width}px` : '100%' }}
       className={cn(
         "border-l flex flex-col shrink-0 relative z-[45] transition-colors duration-200 h-full w-full",
@@ -3286,57 +3308,27 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         t.border
       )}
     >
-      {/* Portal target for nested flyouts/panels so they don't get clipped by overflow containers */}
-      <div id="inspector-flyout-portal" className="absolute top-0 right-0 pointer-events-none" style={{ zIndex: 100 }} />
-
-      {/* Flyout Panel for Lighting, Typography, and HUD Theme Studios */}
-      {activeFlyout !== 'none' && (
-        <>
-          {/* Backdrop on mobile/tablet viewports */}
-          <div 
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] md:hidden" 
-            onClick={() => setActiveFlyout('none')} 
-          />
-          <div 
-            className="absolute right-full top-0 bottom-0 w-80 sm:w-96 bg-[#111114]/98 backdrop-blur-2xl border-r border-[#26262B] shadow-[-20px_0_40px_rgba(0,0,0,0.6)] z-50 flex flex-col overflow-hidden animate-in fade-in slide-in-from-right-3 duration-200"
-          >
-            {/* Flyout Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#26262B] bg-[#16161A]/90 shrink-0">
-              <div className="flex items-center gap-2">
-                {activeFlyout === 'lighting' && <Lightbulb size={15} className="text-yellow-400" />}
-                {activeFlyout === 'typography' && <Type size={15} className="text-cyan-400" />}
-                {activeFlyout === 'theme' && <Palette size={15} className="text-purple-400" />}
-                <div>
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                    {activeFlyout === 'lighting' ? 'Lighting Studio' : activeFlyout === 'typography' ? 'Typography Studio' : 'HUD Theme Studio'}
-                  </h3>
-                  <p className="text-[9px] text-[#777]">
-                    {activeFlyout === 'lighting' ? 'Atmosphere, sun angle, shadows & lights' : activeFlyout === 'typography' ? 'Curated font pairings, scales & styling' : 'Aesthetic presets & color systems'}
-                  </p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setActiveFlyout('none')}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                title="Close Flyout (Esc)"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            {/* Flyout Content Area */}
-            <div 
-              ref={flyoutScroll.ref}
-              onScroll={flyoutScroll.onScroll}
-              className="flex-1 overflow-y-auto"
-            >
-              {activeFlyout === 'lighting' && renderLightingPanel()}
-              {activeFlyout === 'typography' && renderTypographyPanel()}
-              {activeFlyout === 'theme' && renderThemePanel()}
-            </div>
-          </div>
-        </>
-      )}
+      {/* Floating Fly-Out Panel for Lighting, Typography, and HUD Theme Studios */}
+      <FloatingInspectorFlyout
+        open={activeFlyout !== 'none'}
+        onClose={() => setActiveFlyout('none')}
+        anchorEl={inspectorAsideEl}
+        width={370}
+        title={activeFlyout === 'lighting' ? 'Lighting Studio' : activeFlyout === 'typography' ? 'Typography Studio' : 'HUD Theme Studio'}
+        subtitle={activeFlyout === 'lighting' ? 'Atmosphere, sun angle, shadows & lights' : activeFlyout === 'typography' ? 'Curated font pairings, scales & styling' : 'Aesthetic presets & color systems'}
+        icon={
+          activeFlyout === 'lighting' ? <Lightbulb size={14} className="text-yellow-400" />
+            : activeFlyout === 'typography' ? <Type size={14} className="text-cyan-400" />
+              : <Palette size={14} className="text-purple-400" />
+        }
+        testId="inspector"
+      >
+        <div ref={flyoutScroll.ref} onScroll={flyoutScroll.onScroll}>
+          {activeFlyout === 'lighting' && renderLightingPanel()}
+          {activeFlyout === 'typography' && renderTypographyPanel()}
+          {activeFlyout === 'theme' && renderThemePanel()}
+        </div>
+      </FloatingInspectorFlyout>
 
       {/* Inspector Panel Top Header */}
       <div className={cn("px-3 py-2.5 border-b shrink-0 flex items-center justify-between gap-2 transition-colors duration-200", t.bgPanelHeader, t.border)}>
@@ -3359,7 +3351,10 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           {/* Typography Studio Trigger (Only shown on text/UI objects or global) */}
           {(isTextOrUIObject(obj?.type) || !obj) && (
             <button
-              onClick={() => setActiveFlyout(f => f === 'typography' ? 'none' : 'typography')}
+              onClick={() => {
+                setObjectSubPanel(null);
+                setActiveFlyout(f => f === 'typography' ? 'none' : 'typography');
+              }}
               className={cn(
                 "px-2 py-1 text-[10px] font-semibold rounded border flex items-center gap-1 transition-all cursor-pointer",
                 activeFlyout === 'typography'
@@ -3376,7 +3371,10 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           {/* Lighting Studio Trigger (Only shown on light objects or global) */}
           {(isLightObject(obj?.type) || !obj) && (
             <button
-              onClick={() => setActiveFlyout(f => f === 'lighting' ? 'none' : 'lighting')}
+              onClick={() => {
+                setObjectSubPanel(null);
+                setActiveFlyout(f => f === 'lighting' ? 'none' : 'lighting');
+              }}
               className={cn(
                 "px-2 py-1 text-[10px] font-semibold rounded border flex items-center gap-1 transition-all cursor-pointer",
                 activeFlyout === 'lighting'
@@ -3393,7 +3391,10 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           {/* Theme Studio Trigger (Only shown on HUD/UI objects or global) */}
           {(isThemeRelevantObject(obj?.type) || !obj) && (
             <button
-              onClick={() => setActiveFlyout(f => f === 'theme' ? 'none' : 'theme')}
+              onClick={() => {
+                setObjectSubPanel(null);
+                setActiveFlyout(f => f === 'theme' ? 'none' : 'theme');
+              }}
               className={cn(
                 "px-2 py-1 text-[10px] font-semibold rounded border flex items-center gap-1 transition-all cursor-pointer",
                 activeFlyout === 'theme'
@@ -3425,383 +3426,251 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         className="flex-1 overflow-y-auto"
       >
         {!selectedObjectId || !objects[selectedObjectId] ? (
-            <div className="p-4 flex flex-col gap-6">
-              {/* Project Details section */}
-              <div className="flex flex-col gap-3">
-                <span className="text-[9px] font-bold text-gray-500 uppercase tracking-wider">Project Configuration</span>
-                
-                <div className="flex flex-col gap-1 bg-[#1A1A1A] p-3 rounded border border-[#2A2A2A]">
-                  <label className="text-[9px] text-[#888] font-semibold uppercase tracking-wider">Active Experience Name</label>
-                  <input 
-                    type="text" 
-                    value={settings.projectName || 'My AR Experience'}
-                    onChange={(e) => updateSettings({ projectName: e.target.value })}
-                    className="bg-black/40 text-[11px] p-2 rounded w-full border border-[#2A2A2A] text-white focus:border-blue-500 font-medium outline-none mt-1"
-                    placeholder="Name your experience..."
-                  />
-                </div>
-              </div>
+            <ScenePropertiesPanel
+              anchorEl={inspectorAsideEl}
+              onFlyoutOpenChange={(open) => {
+                if (open) setActiveFlyout('none');
+              }}
+              trackingControls={
+                <div className="flex flex-col gap-2.5">
+                  {/* Target Mode Capacity for Image Tracking */}
+                  {(settings.trackingMode || 'image') === 'image' && (
+                    <div className="flex flex-col gap-1.5 bg-[#141418] p-2.5 rounded-lg border border-[#222]">
+                      <div className="flex items-center justify-between text-[9px]">
+                        <span className="font-bold text-gray-300 uppercase tracking-wider">Image Target Mode</span>
+                        <span className="font-mono text-blue-400">
+                          {(settings.targetMode || 'single') === 'single' ? 'Single Target (1/1)' : 'Multi-Target'}
+                        </span>
+                      </div>
 
-              {/* Locked Spatial Tracking Mode Section */}
-              <div className="flex flex-col gap-2.5 border-t border-white/[0.06] pt-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Lock size={11} className="text-zinc-400" />
-                    <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Scene Tracking Type</span>
-                  </div>
-                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
-                    Locked
-                  </span>
-                </div>
+                      <div className="grid grid-cols-2 gap-1.5 mt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ targetMode: 'single' });
+                            useEditorStore.getState().addToast("Set Image Target Mode to Single Target");
+                          }}
+                          className={cn(
+                            "py-1.5 px-2 rounded text-[10px] font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                            (settings.targetMode || 'single') === 'single'
+                              ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
+                              : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
+                          )}
+                        >
+                          <Lock size={10} />
+                          <span>Single Target</span>
+                        </button>
 
-                <div className="p-3 rounded-xl bg-[#18181b] border border-white/[0.08] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
-                      {settings.trackingMode === 'face' ? (
-                        <Smile size={14} className="text-indigo-400" />
-                      ) : settings.trackingMode === 'surface' ? (
-                        <Scan size={14} className="text-emerald-400" />
-                      ) : settings.trackingMode === 'world' ? (
-                        <Compass size={14} className="text-cyan-400" />
-                      ) : (
-                        <ImageIcon size={14} className="text-blue-400" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-semibold text-white truncate">
-                        {settings.trackingMode === 'face'
-                          ? 'Face Tracking AR'
-                          : settings.trackingMode === 'surface'
-                            ? 'Surface Tracking AR'
-                            : settings.trackingMode === 'world'
-                              ? 'World Spatial AR'
-                              : 'Image Target AR'}
-                      </p>
-                      <p className="text-[10px] text-zinc-500 truncate">
-                        {settings.trackingMode === 'face'
-                          ? 'MindAR Face · Locked per scene'
-                          : settings.trackingMode === 'surface'
-                            ? 'WebXR Hit-Test · Locked per scene'
-                            : settings.trackingMode === 'world'
-                              ? 'WebXR 6DOF · Locked per scene'
-                              : 'MindAR Image · Locked per scene'}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ targetMode: 'multi' });
+                            useEditorStore.getState().addToast("Enabled Multi-Target Image Mode. You can now add image targets.");
+                          }}
+                          className={cn(
+                            "py-1.5 px-2 rounded text-[10px] font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                            settings.targetMode === 'multi'
+                              ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
+                              : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
+                          )}
+                        >
+                          <Layers size={10} />
+                          <span>Multi-Target</span>
+                        </button>
+                      </div>
+                      <p className="text-[8px] text-gray-500 mt-0.5 leading-tight">
+                        {(settings.targetMode || 'single') === 'single'
+                          ? "Single target mode limits target count to 1. Change to Multi-Target to enable adding image targets."
+                          : "Multi-Target mode is active. You can add image targets in the scene hierarchy."}
                       </p>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => useEditorStore.getState().setIsTrackingModeModalOpen(true)}
-                    className="px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10px] font-medium text-zinc-200 transition-colors cursor-pointer shrink-0"
-                  >
-                    New Scene
-                  </button>
-                </div>
+                  )}
 
-                {/* Target Mode Capacity for Image Tracking */}
-                {(settings.trackingMode || 'image') === 'image' && (
-                  <div className="flex flex-col gap-1.5 bg-[#141418] p-2.5 rounded-lg border border-[#222] mt-1">
-                    <div className="flex items-center justify-between text-[9px]">
-                      <span className="font-bold text-gray-300 uppercase tracking-wider">Image Target Mode</span>
-                      <span className="font-mono text-blue-400">
-                        {(settings.targetMode || 'single') === 'single' ? 'Single Target (1/1)' : 'Multi-Target'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5 mt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateSettings({ targetMode: 'single' });
-                          useEditorStore.getState().addToast("Set Image Target Mode to Single Target");
-                        }}
-                        className={cn(
-                          "py-1.5 px-2 rounded text-[10px] font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
-                          (settings.targetMode || 'single') === 'single'
-                            ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
-                            : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
-                        )}
-                      >
-                        <Lock size={10} />
-                        <span>Single Target</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateSettings({ targetMode: 'multi' });
-                          useEditorStore.getState().addToast("Enabled Multi-Target Image Mode. You can now add image targets.");
-                        }}
-                        className={cn(
-                          "py-1.5 px-2 rounded text-[10px] font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
-                          settings.targetMode === 'multi'
-                            ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
-                            : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
-                        )}
-                      >
-                        <Layers size={10} />
-                        <span>Multi-Target</span>
-                      </button>
-                    </div>
-                    <p className="text-[8px] text-gray-500 mt-0.5 leading-tight">
-                      {(settings.targetMode || 'single') === 'single'
-                        ? "Single target mode limits target count to 1. Change to Multi-Target to enable adding image targets."
-                        : "Multi-Target mode is active. You can add image targets in the scene hierarchy."}
-                    </p>
-                  </div>
-                )}
-
-                {settings.trackingMode === 'face' && (
-                  <div className="mt-2">
+                  {settings.trackingMode === 'face' && (
                     <FaceStudioInspectorSection />
-                  </div>
-                )}
+                  )}
 
-                {settings.trackingMode === 'surface' && (
-                  <div className="flex flex-col gap-2.5 bg-[#141418] p-2.5 rounded-lg border border-emerald-500/20 mt-1">
-                    <div className="flex items-center justify-between text-[9px]">
-                      <span className="font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-                        <Scan size={12} />
-                        Surface Environment Tracking
-                      </span>
-                      <span className="font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                        WebXR Hit-Test
-                      </span>
-                    </div>
+                  {settings.trackingMode === 'surface' && (
+                    <div className="flex flex-col gap-2.5 bg-[#141418] p-2.5 rounded-lg border border-emerald-500/20">
+                      <div className="flex items-center justify-between text-[9px]">
+                        <span className="font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                          <Scan size={12} />
+                          Surface Environment Tracking
+                        </span>
+                        <span className="font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                          WebXR Hit-Test
+                        </span>
+                      </div>
 
-                    {/* Orientation Selector */}
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[9px] text-[#888] font-medium">Surface Plane Orientation</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[
-                          { id: 'horizontal', label: 'Horizontal' },
-                          { id: 'vertical', label: 'Vertical' },
-                          { id: 'any', label: 'Any Plane' }
-                        ].map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => updateSettings({ surfaceOrientation: item.id as any })}
-                            className={cn(
-                              "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
-                              (settings.surfaceOrientation || 'horizontal') === item.id
-                                ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
-                                : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
-                            )}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[9px] text-[#888] font-medium">Surface Plane Orientation</label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { id: 'horizontal', label: 'Horizontal' },
+                            { id: 'vertical', label: 'Vertical' },
+                            { id: 'any', label: 'Any Plane' }
+                          ].map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => updateSettings({ surfaceOrientation: item.id as any })}
+                              className={cn(
+                                "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
+                                (settings.surfaceOrientation || 'horizontal') === item.id
+                                  ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
+                                  : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
+                              )}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[9px] text-[#888] font-medium">Placement Trigger</label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { id: 'tap', label: 'Tap Screen' },
+                            { id: 'reticle', label: 'Reticle Aim' },
+                            { id: 'instant', label: 'Auto Instant' }
+                          ].map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => updateSettings({ surfacePlacementMethod: item.id as any })}
+                              className={cn(
+                                "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
+                                (settings.surfacePlacementMethod || 'tap') === item.id
+                                  ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
+                                  : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
+                              )}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[9px] text-[#888] font-medium">Reticle Cursor Design</label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { id: 'modern_ring', label: 'Laser Ring' },
+                            { id: 'cyber_bracket', label: 'Cyber Box' },
+                            { id: 'minimal_dot', label: 'Minimal Dot' }
+                          ].map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => updateSettings({ surfaceReticleStyle: item.id as any })}
+                              className={cn(
+                                "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
+                                (settings.surfaceReticleStyle || 'modern_ring') === item.id
+                                  ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
+                                  : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
+                              )}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 border-t border-[#222]">
+                        <span className="text-[9px] text-gray-300">Show Surface Plane Metric Grid</span>
+                        <button
+                          type="button"
+                          onClick={() => updateSettings({ surfaceShowGrid: !(settings.surfaceShowGrid ?? true) })}
+                          className={cn(
+                            "w-8 h-4 rounded-full transition-colors relative cursor-pointer",
+                            (settings.surfaceShowGrid ?? true) ? "bg-emerald-600" : "bg-gray-700"
+                          )}
+                        >
+                          <div className={cn(
+                            "w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform",
+                            (settings.surfaceShowGrid ?? true) ? "left-4.5" : "left-0.5"
+                          )} />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <div className="flex justify-between text-[9px]">
+                          <span className="text-gray-400">Surface Grid Dimensions</span>
+                          <span className="text-emerald-400 font-mono">{(settings.surfaceGridSize || 2).toFixed(1)}m x {(settings.surfaceGridSize || 2).toFixed(1)}m</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.5"
+                          max="8"
+                          step="0.5"
+                          value={settings.surfaceGridSize || 2}
+                          onChange={(e) => updateSettings({ surfaceGridSize: parseFloat(e.target.value) })}
+                          className="accent-emerald-500 w-full h-1 cursor-pointer"
+                        />
                       </div>
                     </div>
-
-                    {/* Placement Trigger */}
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[9px] text-[#888] font-medium">Placement Trigger</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[
-                          { id: 'tap', label: 'Tap Screen' },
-                          { id: 'reticle', label: 'Reticle Aim' },
-                          { id: 'instant', label: 'Auto Instant' }
-                        ].map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => updateSettings({ surfacePlacementMethod: item.id as any })}
-                            className={cn(
-                              "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
-                              (settings.surfacePlacementMethod || 'tap') === item.id
-                                ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
-                                : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
-                            )}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Reticle Style */}
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[9px] text-[#888] font-medium">Reticle Cursor Design</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[
-                          { id: 'modern_ring', label: 'Laser Ring' },
-                          { id: 'cyber_bracket', label: 'Cyber Box' },
-                          { id: 'minimal_dot', label: 'Minimal Dot' }
-                        ].map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => updateSettings({ surfaceReticleStyle: item.id as any })}
-                            className={cn(
-                              "py-1 px-1.5 rounded text-[9px] font-bold transition-all border text-center cursor-pointer",
-                              (settings.surfaceReticleStyle || 'modern_ring') === item.id
-                                ? "bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
-                                : "bg-[#1C1C20] border-[#2A2A30] text-gray-400 hover:text-white"
-                            )}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Metric Grid & Visuals */}
-                    <div className="flex items-center justify-between pt-1 border-t border-[#222]">
-                      <span className="text-[9px] text-gray-300">Show Surface Plane Metric Grid</span>
-                      <button
-                        type="button"
-                        onClick={() => updateSettings({ surfaceShowGrid: !(settings.surfaceShowGrid ?? true) })}
-                        className={cn(
-                          "w-8 h-4 rounded-full transition-colors relative cursor-pointer",
-                          (settings.surfaceShowGrid ?? true) ? "bg-emerald-600" : "bg-gray-700"
-                        )}
-                      >
-                        <div className={cn(
-                          "w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform",
-                          (settings.surfaceShowGrid ?? true) ? "left-4.5" : "left-0.5"
-                        )} />
-                      </button>
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <div className="flex justify-between text-[9px]">
-                        <span className="text-gray-400">Surface Grid Dimensions</span>
-                        <span className="text-emerald-400 font-mono">{(settings.surfaceGridSize || 2).toFixed(1)}m x {(settings.surfaceGridSize || 2).toFixed(1)}m</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.5"
-                        max="8"
-                        step="0.5"
-                        value={settings.surfaceGridSize || 2}
-                        onChange={(e) => updateSettings({ surfaceGridSize: parseFloat(e.target.value) })}
-                        className="accent-emerald-500 w-full h-1 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Global Ambient Lighting */}
-              <div className="flex flex-col gap-3 border-t border-[#222] pt-4">
-                <div className="flex items-center gap-1.5">
-                  <Sun size={12} className="text-yellow-400" />
-                  <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Ambient Environment Light</span>
+                  )}
                 </div>
-
-                <div className="flex flex-col gap-3 bg-[#1A1A1A]/50 border border-[#222] p-3 rounded-lg">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[9px] text-[#666] font-medium">Ambient Color</label>
-                    <div className="flex items-center gap-2">
-                      <input 
-                        type="color" 
-                        value={settings.ambientColor || '#ffffff'}
-                        onChange={(e) => updateSettings({ ambientColor: e.target.value })}
-                        className="w-7 h-7 rounded cursor-pointer bg-[#0A0A0A] border border-[#222]"
-                      />
-                      <input 
-                        type="text" 
-                        value={settings.ambientColor || '#ffffff'}
-                        onChange={(e) => updateSettings({ ambientColor: e.target.value })}
-                        className="bg-[#0A0A0A] text-[10px] p-1.5 rounded flex-1 border border-[#222] outline-none font-mono text-white focus:border-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="text-[#666]">Ambient Intensity</span>
-                      <span className="text-yellow-400 font-mono">{(settings.ambientIntensity ?? 0.5).toFixed(2)}</span>
-                    </div>
-                    <input 
-                      type="range" 
-                      min="0.0" 
-                      max="2.0" 
-                      step="0.05" 
-                      value={settings.ambientIntensity ?? 0.5} 
-                      onChange={(e) => updateSettings({ ambientIntensity: parseFloat(e.target.value) })}
-                      className="accent-yellow-500 w-full h-1 cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Key Directional Lighting */}
-              <div className="flex flex-col gap-3 border-t border-[#222] pt-4">
-                <div className="flex items-center gap-1.5">
-                  <Sliders size={12} className="text-blue-400" />
-                  <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Direct Key Spotlight</span>
-                </div>
-
-                <div className="flex flex-col gap-3 bg-[#1A1A1A]/50 border border-[#222] p-3 rounded-lg">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[9px] text-[#666] font-medium">Sunlight Color</label>
-                    <div className="flex items-center gap-2">
-                      <input 
-                        type="color" 
-                        value={settings.directionalColor || '#ffffff'}
-                        onChange={(e) => updateSettings({ directionalColor: e.target.value })}
-                        className="w-7 h-7 rounded cursor-pointer bg-[#0A0A0A] border border-[#222]"
-                      />
-                      <input 
-                        type="text" 
-                        value={settings.directionalColor || '#ffffff'}
-                        onChange={(e) => updateSettings({ directionalColor: e.target.value })}
-                        className="bg-[#0A0A0A] text-[10px] p-1.5 rounded flex-1 border border-[#222] outline-none font-mono text-white focus:border-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="text-[#666]">Key Light Intensity</span>
-                      <span className="text-blue-400 font-mono">{(settings.directionalIntensity ?? 1.0).toFixed(2)}</span>
-                    </div>
-                    <input 
-                      type="range" 
-                      min="0.0" 
-                      max="4.0" 
-                      step="0.05" 
-                      value={settings.directionalIntensity ?? 1.0} 
-                      onChange={(e) => updateSettings({ directionalIntensity: parseFloat(e.target.value) })}
-                      className="accent-blue-500 w-full h-1 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] border-t border-black/20 pt-2.5">
-                    <span className="text-[#666]">Enable Real-Time Shadows</span>
-                    <input 
-                      type="checkbox" 
-                      checked={settings.shadowsEnabled ?? true}
-                      onChange={(e) => updateSettings({ shadowsEnabled: e.target.checked })}
-                      className="accent-blue-500 cursor-pointer w-3.5 h-3.5"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-t border-[#222] pt-4 text-center">
-                <p className="text-[9px] text-gray-500 font-medium leading-relaxed max-w-[220px] mx-auto">
-                  Select any entity in the Scene Hierarchy tree or double-click in the Viewport to configure specific material, behavioral, or physical parameters.
-                </p>
-              </div>
-            </div>
+              }
+            />
           ) : (
             <>
-              <div className="p-3 border-b border-[#2A2A2A] flex items-center justify-between shrink-0 bg-[#161616]">
-                <span className="text-[10px] uppercase tracking-widest font-bold text-gray-400">Object Inspector</span>
+              <div className={cn("p-2.5 border-b flex items-center justify-between shrink-0", editorTheme === 'light' ? 'border-black/10 bg-zinc-100' : 'border-white/[0.08] bg-[#16161b]')}>
+                <span className={cn("text-[10px] uppercase tracking-widest font-bold truncate", editorTheme === 'light' ? 'text-zinc-600' : 'text-zinc-400')}>
+                  {obj!.name || 'Object Inspector'}
+                </span>
                 {obj!.type !== 'imageTarget' && (
                   <button 
                     onClick={handleDelete} 
-                    className="text-red-400 hover:text-red-300 p-1 hover:bg-red-500/10 rounded transition-colors"
+                    className="text-red-400 hover:text-red-300 p-1 hover:bg-red-500/10 rounded transition-colors cursor-pointer shrink-0"
                     title="Delete Object"
                   >
                     <Trash2 size={13} />
                   </button>
                 )}
               </div>
-              <div className="p-4 flex flex-col gap-6">
+              <FloatingInspectorFlyout
+                open={Boolean(objectSubPanel && activeFlyout === 'none')}
+                onClose={() => setObjectSubPanel(null)}
+                anchorEl={inspectorAsideEl}
+                width={
+                  objectSubPanel === 'interactions' || objectSubPanel === 'code'
+                    ? 420
+                    : objectSubPanel === 'material' || objectSubPanel === 'behavior' || objectSubPanel === 'animation'
+                      ? 380
+                      : 340
+                }
+                title={
+                  objectSubPanel === 'submesh'
+                    ? 'Sub-Mesh'
+                    : objectSubPanel === 'material'
+                      ? 'Material & Style'
+                      : objectSubPanel === 'behavior'
+                        ? 'AR Behavior'
+                        : objectSubPanel === 'animation'
+                          ? 'Animation & States'
+                          : objectSubPanel === 'interactions'
+                            ? 'Interactions & Events'
+                            : objectSubPanel === 'physics'
+                              ? 'Physics & Rig'
+                              : 'Script & Code'
+                }
+                subtitle={obj!.name || 'Selected object'}
+                icon={
+                  objectSubPanel === 'submesh' ? <Box size={14} className="text-sky-400" />
+                    : objectSubPanel === 'material' ? <Palette size={14} className="text-indigo-400" />
+                      : objectSubPanel === 'behavior' ? <Sparkles size={14} className="text-amber-400" />
+                        : objectSubPanel === 'animation' ? <Layers size={14} className="text-purple-400" />
+                          : objectSubPanel === 'interactions' ? <Zap size={14} className="text-blue-400" />
+                            : objectSubPanel === 'physics' ? <Car size={14} className="text-cyan-400" />
+                              : <Code size={14} className="text-emerald-400" />
+                }
+                testId="inspector"
+              >
+                <div ref={setFlyoutBodyEl} className="p-3.5 flex flex-col gap-4" />
+              </FloatingInspectorFlyout>
+              <div className="p-3.5 flex flex-col gap-4">
                 {/* Layout Alignment & Distribution Panel */}
                 {(() => {
                   const targetObjects = (selectedObjectIds.length > 0 ? selectedObjectIds : [selectedObjectId!])
@@ -4066,7 +3935,210 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           </div>
         )}
 
-        {/* Transform Component (Moved to the very top under Object Name / Title) */}
+        {/* Prominent Sub-Mesh Properties Card portaled into Floating Fly-Out */}
+        {objectSubPanel === 'submesh' && activeFlyout === 'none' && flyoutBodyEl && obj.type === 'model' && obj.properties?.selectedSubObjectPath && createPortal((() => {
+          const path = obj.properties.selectedSubObjectPath as string;
+          const findSubNode = (node: any, targetPath: string): any => {
+            if (!node) return null;
+            if (node.id === targetPath) return node;
+            if (node.children) {
+              for (const child of node.children) {
+                const found = findSubNode(child, targetPath);
+                if (found) return found;
+              }
+            }
+            return null;
+          };
+          const subNode = findSubNode(obj.properties.discoveredSubObjects, path);
+          const overrides = obj.properties.subObjectOverrides || {};
+          const nodeOverride = overrides[path] || {};
+          const subName = subNode?.name || path;
+          const subVisible = nodeOverride.visible !== undefined ? nodeOverride.visible : (subNode?.visible !== false);
+          const subPos: [number, number, number] = nodeOverride.position || [0, 0, 0];
+          const subRot: [number, number, number] = nodeOverride.rotation || [0, 0, 0];
+          const subScl: [number, number, number] = nodeOverride.scale || [1, 1, 1];
+          const subMat = nodeOverride.material || {};
+          const subColor = subMat.color || '#ffffff';
+          const subRoughness = subMat.roughness ?? 0.5;
+          const subMetalness = subMat.metalness ?? 0.1;
+          const subOpacity = subMat.opacity ?? 1.0;
+          const subEmissiveColor = subMat.emissiveColor || '#000000';
+          const subEmissiveIntensity = subMat.emissiveIntensity ?? 0;
+          const subWireframe = subMat.wireframe ?? false;
+
+          const patchOverride = (patch: Record<string, any>) => {
+            handlePropertyChange('subObjectOverrides', {
+              ...overrides,
+              [path]: {
+                ...nodeOverride,
+                ...patch,
+              },
+            });
+          };
+
+          const patchSubMat = (field: string, value: any) => {
+            patchOverride({
+              material: {
+                ...subMat,
+                [field]: value,
+              },
+            });
+          };
+
+          const updateSubVec = (field: 'position' | 'rotation' | 'scale', idx: number, val: number) => {
+            const safeVal = Number.isFinite(val) ? val : (field === 'scale' ? 1 : 0);
+            const base: [number, number, number] = field === 'scale' ? [...subScl] : field === 'rotation' ? [...subRot] : [...subPos];
+            if (field === 'scale' && linkAxes && Math.abs(base[idx]) > 0.0001) {
+              const ratio = safeVal / base[idx];
+              base[0] = Number((base[0] * ratio).toFixed(3));
+              base[1] = Number((base[1] * ratio).toFixed(3));
+              base[2] = Number((base[2] * ratio).toFixed(3));
+            } else {
+              base[idx] = safeVal;
+            }
+            patchOverride({ [field]: base });
+          };
+
+          const clearSubMesh = () => {
+            const next = { ...overrides };
+            delete next[path];
+            handlePropertyChange('subObjectOverrides', next);
+          };
+
+          return (
+            <div className="mb-3 rounded-xl border border-cyan-500/35 bg-cyan-950/20 p-3 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-cyan-500/20">
+                <div className="min-w-0">
+                  <div className="text-[9.5px] font-medium text-cyan-400 truncate">
+                    {obj.name} › Sub-Mesh
+                  </div>
+                  <div className="text-xs font-semibold text-white truncate">
+                    {subName}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={clearSubMesh}
+                    className="px-2 py-1 rounded-md text-[10px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 transition-colors cursor-pointer"
+                    title="Reset all overrides for this sub-mesh"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handlePropertyChange('selectedSubObjectPath', null);
+                      useEditorStore.getState().setSelectedSubMesh(null);
+                    }}
+                    className="px-2 py-1 rounded-md text-[10px] font-medium bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 transition-colors cursor-pointer"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
+
+              {/* Visibility */}
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-zinc-300">Visible</span>
+                <VisualCheckbox checked={subVisible} onChange={(v) => patchOverride({ visible: v })} />
+              </div>
+
+              {/* Transform Overrides */}
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-white/8">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Local Offset</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleUniformScaleLocked()}
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium cursor-pointer ${
+                      linkAxes ? 'bg-cyan-500/20 text-cyan-300' : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                    title="Lock sub-mesh scale ratio"
+                  >
+                    {linkAxes ? <Link size={9} /> : <Unlink size={9} />}
+                    <span>Ratio</span>
+                  </button>
+                </div>
+                {([
+                  { key: 'position', label: 'Pos', vals: subPos, step: 0.05 },
+                  { key: 'rotation', label: 'Rot', vals: subRot, step: 1 },
+                  { key: 'scale', label: 'Scl', vals: subScl, step: 0.05 },
+                ] as const).map((row) => (
+                  <div key={row.key} className="grid grid-cols-[30px_1fr_1fr_1fr] items-center gap-1">
+                    <span className="text-[9.5px] font-mono text-zinc-500">{row.label}</span>
+                    {['X', 'Y', 'Z'].map((axis, i) => (
+                      <div key={axis} className="flex items-center bg-black/35 rounded border border-white/10 px-1.5 py-0.5">
+                        <span className="text-[8.5px] font-mono text-zinc-500 mr-1">{axis}</span>
+                        <input
+                          type="number"
+                          step={row.step}
+                          value={row.vals[i] ?? (row.key === 'scale' ? 1 : 0)}
+                          onChange={(e) => updateSubVec(row.key, i, parseFloat(e.target.value))}
+                          className="w-full bg-transparent text-[10px] font-mono text-white outline-none tabular-nums"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+
+              {/* Material & Color Overrides */}
+              <div className="flex flex-col gap-2 pt-2 border-t border-white/8">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Material & Color</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-300">Base Color</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={subColor}
+                      onChange={(e) => patchSubMat('color', e.target.value)}
+                      className="w-6 h-5 rounded cursor-pointer bg-transparent border border-white/15"
+                    />
+                    <span className="text-[10px] font-mono text-zinc-400 uppercase">{subColor}</span>
+                  </div>
+                </div>
+                {([
+                  { label: 'Opacity', field: 'opacity', val: subOpacity, min: 0, max: 1, step: 0.01 },
+                  { label: 'Roughness', field: 'roughness', val: subRoughness, min: 0, max: 1, step: 0.01 },
+                  { label: 'Metalness', field: 'metalness', val: subMetalness, min: 0, max: 1, step: 0.01 },
+                  { label: 'Glow', field: 'emissiveIntensity', val: subEmissiveIntensity, min: 0, max: 5, step: 0.1 },
+                ] as const).map((s) => (
+                  <div key={s.field} className="flex flex-col gap-0.5">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-zinc-400">{s.label}</span>
+                      <span className="font-mono text-zinc-300 tabular-nums">{s.val.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={s.max}
+                      step={s.step}
+                      value={s.val}
+                      onChange={(e) => patchSubMat(s.field, parseFloat(e.target.value))}
+                      className="accent-cyan-400 w-full h-1 cursor-pointer"
+                    />
+                  </div>
+                ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-zinc-400">Emissive Color</span>
+                  <input
+                    type="color"
+                    value={subEmissiveColor}
+                    onChange={(e) => patchSubMat('emissiveColor', e.target.value)}
+                    className="w-6 h-5 rounded cursor-pointer bg-transparent border border-white/15"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Wireframe</span>
+                  <VisualCheckbox checked={subWireframe} onChange={(v) => patchSubMat('wireframe', v)} />
+                </div>
+              </div>
+            </div>
+          );
+        })(), flyoutBodyEl)}
+
+        {/* Transform Component (Always visible at the top of the right sidebar) */}
         {(() => {
           const isAmbientLight = obj.type === 'light' && obj.properties.lightType === 'ambient';
           if (isAmbientLight) return null;
@@ -4393,8 +4465,153 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
           );
         })()}
 
+        {/* Compact Floating Fly-Out Property Summary Rows (Always visible in sidebar) */}
+        {(() => {
+          const isLight = editorTheme === 'light';
+          const cardBg = isLight ? 'bg-black/[0.03] border-black/[0.08]' : 'bg-white/[0.03] border-white/[0.08]';
+          const divider = isLight ? 'border-black/[0.07]' : 'border-white/[0.07]';
+          const rowHover = isLight ? 'hover:bg-black/[0.05]' : 'hover:bg-white/[0.06]';
+          const titleText = isLight ? 'text-zinc-900' : 'text-zinc-100';
+          const mutedText = 'text-zinc-500';
+          const swatchColor = obj.properties?.color || obj.properties?.tintColor || '#6366f1';
+          const statesCount = Array.isArray(obj.states) ? obj.states.length : 0;
+          const eventsCount = Array.isArray(obj.events) ? obj.events.length : 0;
+          const hasAnim = Boolean((obj.properties?.entranceAnimation && obj.properties.entranceAnimation !== 'none') || (obj.properties?.exitAnimation && obj.properties.exitAnimation !== 'none'));
+          const behaviorLabel = obj.properties?.behavior ? String(obj.properties.behavior) : (obj.properties?.billboard ? 'Billboard' : 'Static');
+          const hasPhysics = Boolean(obj.properties?.physicsEnabled || obj.properties?.isDrivable);
+
+          const rows: Array<{
+            id: Exclude<typeof objectSubPanel, null>;
+            title: string;
+            value: string;
+            preview: React.ReactNode;
+            show: boolean;
+          }> = [
+            {
+              id: 'submesh',
+              title: 'Sub-Mesh',
+              value: obj.properties?.selectedSubObjectPath ? 'Override active' : 'Select child',
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Box size={12} className="text-sky-400" />
+                </div>
+              ),
+              show: Boolean(obj.type === 'model' && obj.properties?.selectedSubObjectPath),
+            },
+            {
+              id: 'material',
+              title: 'Material & Style',
+              value: `${obj.type} · ${obj.properties?.color ? String(obj.properties.color) : 'Default'}`,
+              preview: (
+                <div
+                  className="w-6 h-6 rounded-md border border-white/15 shrink-0"
+                  style={{ backgroundColor: swatchColor }}
+                />
+              ),
+              show: true,
+            },
+            {
+              id: 'behavior',
+              title: 'AR Behavior',
+              value: behaviorLabel,
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Sparkles size={12} className="text-amber-400" />
+                </div>
+              ),
+              show: obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light',
+            },
+            {
+              id: 'animation',
+              title: 'Animation & States',
+              value: `${statesCount} state${statesCount === 1 ? '' : 's'}${hasAnim ? ' · Transition' : ''}`,
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Layers size={12} className="text-purple-400" />
+                </div>
+              ),
+              show: obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio',
+            },
+            {
+              id: 'interactions',
+              title: 'Interactions & Events',
+              value: `${eventsCount} event${eventsCount === 1 ? '' : 's'}`,
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Zap size={12} className="text-blue-400" />
+                </div>
+              ),
+              show: obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio',
+            },
+            {
+              id: 'physics',
+              title: 'Physics & Rig',
+              value: obj.properties?.isDrivable ? 'Drivable Rig' : hasPhysics ? 'Active' : 'Off',
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Car size={12} className="text-cyan-400" />
+                </div>
+              ),
+              show: obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light',
+            },
+            {
+              id: 'code',
+              title: 'Script & Code',
+              value: obj.properties?.scriptCode ? 'Custom JS' : 'Empty',
+              preview: (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <Code size={12} className="text-emerald-400" />
+                </div>
+              ),
+              show: obj.type !== 'imageTarget',
+            },
+          ];
+
+          return (
+            <div className="flex flex-col gap-1.5 pt-1">
+              <span className={cn("text-[10px] font-semibold uppercase tracking-wider px-0.5", mutedText)}>
+                Properties
+              </span>
+              <div className={cn("rounded-xl border overflow-hidden divide-y", cardBg, divider)}>
+                {rows.filter((r) => r.show).map((row) => {
+                  const isActive = objectSubPanel === row.id && activeFlyout === 'none';
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveFlyout('none');
+                        setObjectSubPanel(isActive ? null : row.id);
+                      }}
+                      className={cn(
+                        "w-full px-2.5 py-2.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer",
+                        isActive
+                          ? isLight
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'bg-blue-500/15 text-blue-200'
+                          : rowHover
+                      )}
+                    >
+                      {row.preview}
+                      <div className="flex-1 min-w-0">
+                        <p className={cn("text-[11px] font-medium truncate", isActive ? '' : titleText)}>{row.title}</p>
+                        <p className={cn("text-[10px] truncate capitalize tabular-nums", isActive ? 'opacity-80' : mutedText)}>{row.value}</p>
+                      </div>
+                      <ChevronRight size={13} className={isActive ? 'text-blue-400' : mutedText} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Heavy Property Sections portaled into Floating Fly-Out left of Properties sidebar */}
+        {objectSubPanel && objectSubPanel !== 'submesh' && activeFlyout === 'none' && flyoutBodyEl && createPortal(
+          <div className="flex flex-col gap-4">
+
         {/* Context-Aware Interaction & Camera Facing */}
-        {isVisual3DObject(obj.type) && (
+        {objectSubPanel === 'behavior' && isVisual3DObject(obj.type) && (
           <div className="flex flex-col gap-2">
             {/* Billboard Toggle Panel */}
             <div className="flex items-center justify-between bg-[#1A1A1A]/50 p-2.5 px-3 rounded border border-[#2A2A2A] text-xs">
@@ -4465,7 +4682,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* Physics, Bounding Box Collision & Vehicle Driving Section */}
-        {obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
+        {objectSubPanel === 'physics' && obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
           <InspectorSection
             title={
               <div className="flex items-center justify-between w-full pr-1">
@@ -4491,7 +4708,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* AR Properties / Interactivity Panel */}
-        {obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
+        {objectSubPanel === 'behavior' && obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
           <InspectorSection 
             title={
               <div className="flex items-center justify-between w-full pr-1">
@@ -4705,7 +4922,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* Entrance & Exit Transitions Section */}
-        {obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
+        {objectSubPanel === 'animation' && obj.type !== 'imageTarget' && obj.type !== 'audio' && obj.type !== 'light' && (
           <InspectorSection
             title={
               <div className="flex items-center justify-between w-full pr-1">
@@ -4842,7 +5059,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* States Section */}
-        {obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio' && (
+        {objectSubPanel === 'animation' && obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio' && (
           <InspectorSection
             title={
               <>
@@ -4889,7 +5106,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
             }
           >
             <div className="flex flex-col gap-3">
-              {/* Spline-Style State Tabs Selector */}
+              {/* Compact State Tabs Selector */}
               <div className="flex items-center gap-1.5 flex-wrap bg-[#111] p-1.5 rounded-lg border border-[#222]">
                 {/* Base State Pill */}
                 <button
@@ -5056,7 +5273,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* Events Section */}
-        {obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio' && (
+        {objectSubPanel === 'interactions' && obj.type !== 'imageTarget' && obj.type !== 'light' && obj.type !== 'audio' && (
           <InspectorSection
             title={
               <>
@@ -5996,6 +6213,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
 
 
         {/* Core Geometry & Media Specific Custom UI */}
+        {objectSubPanel === 'material' && (
         <InspectorSection title="Entity Parameters">
           
           <div className="flex flex-col gap-4">
@@ -7521,7 +7739,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-[11px] font-bold text-white leading-tight">External Web 3D Embed</h4>
-                      <p className="text-[9px] text-gray-400 truncate">WebGL, Three.js, Spline & Custom URLs</p>
+                      <p className="text-[9px] text-gray-400 truncate">WebGL, Three.js & Custom URLs</p>
                     </div>
                   </div>
                   <button
@@ -11052,10 +11270,18 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
             )}
           </div>
         </InspectorSection>
+        )}
+          </div>,
+          flyoutBodyEl
+        )}
       </div>
 
+        {/* Interactions & Script sections portaled into Floating Fly-Out */}
+        {objectSubPanel && (objectSubPanel === 'interactions' || objectSubPanel === 'code') && activeFlyout === 'none' && flyoutBodyEl && createPortal(
+          <div className="flex flex-col gap-4">
+
         {/* Quick Add Interactions section */}
-        {obj.type !== 'imageTarget' && (
+        {objectSubPanel === 'interactions' && obj.type !== 'imageTarget' && (
           <div className="flex flex-col gap-2.5 border-t border-[#222] pt-4 p-4">
             <div className="flex items-center justify-between">
               <span className="text-[9px] font-bold text-[#888] uppercase tracking-wider flex items-center gap-1.5">
@@ -11114,7 +11340,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
         )}
 
         {/* Custom Code Script Editor Section (Moved to Bottom) */}
-        {obj.type !== 'imageTarget' && (
+        {objectSubPanel === 'code' && obj.type !== 'imageTarget' && (
           <div className="flex flex-col gap-3 border-t border-[#222] pt-4 p-4 bg-black/10">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold text-[#888] uppercase tracking-wider flex items-center gap-1.5">
@@ -11155,6 +11381,9 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
               )}
             </div>
           </div>
+        )}
+          </div>,
+          flyoutBodyEl
         )}
             </>
           )}

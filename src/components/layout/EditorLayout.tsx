@@ -1082,7 +1082,7 @@ export function EditorLayout() {
                     animate={{ opacity: 1, width: rightWidth }}
                     exit={{ opacity: 0, width: 0 }}
                     transition={{ duration: 0.2, ease: 'easeOut' }}
-                    className="flex h-full shrink-0 relative z-[45] overflow-hidden"
+                    className="flex h-full shrink-0 relative z-[45] overflow-visible"
                   >
                     <div 
                       onMouseDown={startResizeRight}

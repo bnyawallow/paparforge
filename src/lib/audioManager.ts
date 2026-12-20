@@ -1,4 +1,4 @@
-import { playSplineSound, SPLINE_SOUND_PRESETS } from './splineSoundEngine';
+import { playStudioSound, STUDIO_SOUND_PRESETS } from './studioSoundEngine';
 
 export const globalAudioCache: Record<string, HTMLAudioElement> = {};
 
@@ -8,19 +8,19 @@ export const playCachedAudio = (url: string, loop = false, volume = 0.5) => {
   // 1. Handle explicit synth: prefix
   if (url.startsWith('synth:')) {
     const presetId = url.replace('synth:', '');
-    playSplineSound(presetId, volume);
+    playStudioSound(presetId, volume);
     return null;
   }
 
-  // 2. Check if URL matches a Spline Sound Preset ID or name
-  const splinePreset = SPLINE_SOUND_PRESETS.find(p => 
+  // 2. Check if URL matches a Studio Sound Preset ID or name
+  const studioPreset = STUDIO_SOUND_PRESETS.find(p => 
     p.id === url || 
     p.name.toLowerCase() === url.toLowerCase() ||
     p.id === url.toLowerCase().replace(/[^a-z0-9]/g, '-')
   );
 
-  if (splinePreset) {
-    playSplineSound(splinePreset, volume);
+  if (studioPreset) {
+    playStudioSound(studioPreset, volume);
     return null;
   }
 
@@ -38,17 +38,17 @@ export const playCachedAudio = (url: string, loop = false, volume = 0.5) => {
       audio.volume = volume;
       audio.play().catch(e => {
         console.log('Audio playback failed, using Web Audio synthesis fallback', e);
-        playSplineSound('sfx-ui-cyber-click', volume);
+        playStudioSound('sfx-ui-cyber-click', volume);
       });
       return audio;
     } catch {
-      playSplineSound('sfx-ui-cyber-click', volume);
+      playStudioSound('sfx-ui-cyber-click', volume);
       return null;
     }
   }
 
   // 4. Default fallback: synthesize sound via Web Audio API
-  playSplineSound(url, volume);
+  playStudioSound(url, volume);
   return null;
 };
 

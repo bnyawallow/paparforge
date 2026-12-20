@@ -7,7 +7,7 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { useSafeGLTF } from '../../lib/assets/safeGltfLoader';
 import { resolveSafeModelUrl } from '../../lib/assets/modelUrlSanitizer';
 
-export interface SplineIconMetadata {
+export interface StudioIconMetadata {
   id: string;
   name: string;
   category:
@@ -36,7 +36,7 @@ export interface SplineIconMetadata {
  * Strictly backed by verified local <= 2 MB GLBs in /public/models/icons/.
  * Zero procedural non-primitive stand-ins or dummy 1.8 KB placeholders.
  */
-export const SPLINE_3D_ICONS: SplineIconMetadata[] = [
+export const STUDIO_3D_ICONS: StudioIconMetadata[] = [
   {
     id: 'gift',
     name: 'Coin Block',
@@ -335,7 +335,7 @@ function IconModel({ url }: { url: string }) {
   return <primitive object={normalized} />;
 }
 
-export function Spline3DIconRenderer({
+export function Studio3DIconRenderer({
   obj,
   isPreviewMode,
 }: {
@@ -352,7 +352,7 @@ export function Spline3DIconRenderer({
   const rotationSpeed = obj.properties?.rotationSpeed ?? 0.4;
 
   const iconMetadata = useMemo(
-    () => SPLINE_3D_ICONS.find((i) => i.id === iconType),
+    () => STUDIO_3D_ICONS.find((i) => i.id === iconType),
     [iconType]
   );
 

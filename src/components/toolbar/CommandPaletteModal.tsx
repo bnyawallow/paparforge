@@ -25,8 +25,11 @@ import {
   Maximize2,
   Link,
   Unlink,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
+import { useTheme } from '../../lib/theme';
 import { VERIFIED_GLB_ASSETS } from '../../lib/assets/verifiedCatalog';
 import { PRIMITIVE_TEMPLATES } from '../../lib/primitiveTemplates';
 
@@ -41,12 +44,14 @@ interface PaletteAction {
 }
 
 export const CommandPaletteModal: React.FC = () => {
+  const { isLight } = useTheme();
   const isOpen = useEditorStore((s) => s.isCommandPaletteOpen);
   const setIsOpen = useEditorStore((s) => s.setIsCommandPaletteOpen);
   const selectedObjectId = useEditorStore((s) => s.selectedObjectId);
   const selectedObjectIds = useEditorStore((s) => s.selectedObjectIds);
   const objects = useEditorStore((s) => s.objects);
   const isolatedObjectIds = useEditorStore((s) => s.isolatedObjectIds);
+  const editorTheme = useEditorStore((s) => s.editorTheme);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -260,6 +265,18 @@ export const CommandPaletteModal: React.FC = () => {
         label: 'Create New Scene (Choose Tracking Mode)',
         icon: <Film size={14} className="text-purple-400" />,
         run: () => store.openCreateSceneModal(),
+      },
+      {
+        id: 'act-toggle-theme',
+        group: 'Actions',
+        label: editorTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        shortcut: 'Alt+Shift+T',
+        icon: editorTheme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-indigo-500" />,
+        run: () => {
+          const next = store.editorTheme === 'dark' ? 'light' : 'dark';
+          store.toggleEditorTheme();
+          store.addToast(`Switched to ${next === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
+        },
       }
     );
 
@@ -336,7 +353,7 @@ export const CommandPaletteModal: React.FC = () => {
     }
 
     return list;
-  }, [selIds, primaryObj, isIsolated]);
+  }, [selIds, primaryObj, isIsolated, editorTheme]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -368,14 +385,20 @@ export const CommandPaletteModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[14vh] px-4 bg-black/55 backdrop-blur-xs"
+      className={`fixed inset-0 z-[100] flex items-start justify-center pt-[14vh] px-4 backdrop-blur-xs ${
+        isLight ? 'bg-zinc-900/25' : 'bg-black/55'
+      }`}
       onClick={() => setIsOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[#121217]/98 border border-white/12 shadow-2xl shadow-black/80 overflow-hidden"
+        className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden ${
+          isLight
+            ? 'bg-white/98 border-zinc-200 shadow-zinc-900/20'
+            : 'bg-[#121217]/98 border-white/12 shadow-black/80'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-white/10">
+        <div className={`flex items-center gap-2.5 px-4 py-3 border-b ${isLight ? 'border-zinc-200' : 'border-white/10'}`}>
           <Search size={15} className="text-zinc-400 shrink-0" />
           <input
             ref={inputRef}
@@ -398,9 +421,9 @@ export const CommandPaletteModal: React.FC = () => {
               }
             }}
             placeholder="Search actions, verified GLBs, primitives..."
-            className="w-full bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+            className={`w-full bg-transparent text-sm placeholder-zinc-500 focus:outline-none ${isLight ? 'text-zinc-900' : 'text-white'}`}
           />
-          <kbd className="text-[10px] font-mono text-zinc-400 bg-white/8 px-1.5 py-0.5 rounded border border-white/10">
+          <kbd className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${isLight ? 'text-zinc-500 bg-zinc-100 border-zinc-200' : 'text-zinc-400 bg-white/8 border-white/10'}`}>
             Esc
           </kbd>
         </div>
@@ -428,8 +451,12 @@ export const CommandPaletteModal: React.FC = () => {
                     onClick={() => execute(item)}
                     className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-indigo-600/25 text-white border border-indigo-400/40'
-                        : 'text-zinc-200 hover:bg-white/5 border border-transparent'
+                        ? (isLight
+                            ? 'bg-indigo-50 text-indigo-900 border border-indigo-300'
+                            : 'bg-indigo-600/25 text-white border border-indigo-400/40')
+                        : (isLight
+                            ? 'text-zinc-700 hover:bg-zinc-100 border border-transparent'
+                            : 'text-zinc-200 hover:bg-white/5 border border-transparent')
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -438,12 +465,12 @@ export const CommandPaletteModal: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {item.meta && (
-                        <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+                        <span className="text-[10px] font-mono tabular-nums text-zinc-500">
                           {item.meta}
                         </span>
                       )}
                       {item.shortcut && (
-                        <kbd className="text-[10px] font-mono text-zinc-300 bg-white/8 px-1.5 py-0.5 rounded border border-white/10">
+                        <kbd className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${isLight ? 'text-zinc-600 bg-zinc-100 border-zinc-200' : 'text-zinc-300 bg-white/8 border-white/10'}`}>
                           {item.shortcut}
                         </kbd>
                       )}

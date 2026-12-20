@@ -16,7 +16,59 @@ const getStorageKey = (key: string) => {
 type LogLevel = 'info' | 'success' | 'warning' | 'error';
 
 const UNIFORM_SCALE_LOCK_STORAGE_KEY = 'papar_uniform_scale_lock';
+const EDITOR_THEME_STORAGE_KEY = 'papar_editor_theme';
+const ASSET_BROWSER_MODE_STORAGE_KEY = 'papar_asset_browser_mode';
+const ASSET_BROWSER_HEIGHT_STORAGE_KEY = 'papar_asset_browser_height';
 const MAX_MESSAGE_LOG_ENTRIES = 100;
+
+function readInitialAssetBrowserMode(): 'docked' | 'popout' {
+  try {
+    const raw = localStorage.getItem(ASSET_BROWSER_MODE_STORAGE_KEY);
+    if (raw === 'docked' || raw === 'popout') return raw;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'docked';
+}
+
+function readInitialAssetBrowserHeight(): number {
+  try {
+    const raw = Number(localStorage.getItem(ASSET_BROWSER_HEIGHT_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= 220 && raw <= 680) return Math.round(raw);
+  } catch {
+    // Ignore storage access errors
+  }
+  return 320;
+}
+
+function readInitialEditorTheme(): 'dark' | 'light' {
+  try {
+    const raw = localStorage.getItem(EDITOR_THEME_STORAGE_KEY);
+    if (raw === 'light' || raw === 'dark') {
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = raw;
+      }
+      return raw;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = 'dark';
+  }
+  return 'dark';
+}
+
+function persistEditorTheme(theme: 'dark' | 'light') {
+  try {
+    localStorage.setItem(EDITOR_THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = theme;
+  }
+}
 
 function readInitialUniformScaleLock(): boolean {
   try {
@@ -2365,11 +2417,39 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   
   isAssetBrowserOpen: false,
   assetBrowserTab: 'templates',
+  assetBrowserMode: readInitialAssetBrowserMode(),
+  assetBrowserHeight: readInitialAssetBrowserHeight(),
   setIsAssetBrowserOpen: (open) => set({ isAssetBrowserOpen: open }),
   openAssetBrowser: (tab) => set((state) => ({ 
     isAssetBrowserOpen: true, 
     assetBrowserTab: tab || state.assetBrowserTab || 'templates' 
   })),
+  setAssetBrowserMode: (mode) => {
+    try {
+      localStorage.setItem(ASSET_BROWSER_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage access errors
+    }
+    set({ assetBrowserMode: mode });
+  },
+  toggleAssetBrowserMode: () => set((state) => {
+    const next = state.assetBrowserMode === 'docked' ? 'popout' : 'docked';
+    try {
+      localStorage.setItem(ASSET_BROWSER_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+    return { assetBrowserMode: next };
+  }),
+  setAssetBrowserHeight: (height) => {
+    const clamped = Math.max(220, Math.min(680, Math.round(height)));
+    try {
+      localStorage.setItem(ASSET_BROWSER_HEIGHT_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage access errors
+    }
+    set({ assetBrowserHeight: clamped });
+  },
   isTrackingModeModalOpen: false,
   setIsTrackingModeModalOpen: (open) => set({ isTrackingModeModalOpen: open }),
   isCommandPaletteOpen: false,
@@ -2614,7 +2694,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     headlights: true,
     obstacleName: undefined
   },
-  editorTheme: 'dark',
+  editorTheme: readInitialEditorTheme(),
+  selectedSubMesh: null,
   
   // UI Optimizer & Device Viewport Resolution initial state
   targetDprScale: 'auto',
@@ -6092,7 +6173,107 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   })),
 
-  toggleEditorTheme: () => set((state) => ({ editorTheme: state.editorTheme === 'dark' ? 'light' : 'dark' })),
+  toggleEditorTheme: () =>
+    set((state) => {
+      const next = state.editorTheme === 'dark' ? 'light' : 'dark';
+      persistEditorTheme(next);
+      return { editorTheme: next };
+    }),
+  setEditorTheme: (theme) => {
+    persistEditorTheme(theme);
+    set({ editorTheme: theme });
+  },
+  setSelectedSubMesh: (sub) =>
+    set((state) => {
+      if (!sub) return { selectedSubMesh: null };
+      return {
+        selectedSubMesh: sub,
+        selectedObjectId: sub.objectId,
+        selectedObjectIds: [sub.objectId],
+        activeStateId: 'base',
+        activeSceneId: state.activeSceneId,
+      };
+    }),
+  updateSubMeshOverride: (objectId, meshKey, patch) =>
+    set((state) => {
+      const obj = state.objects[objectId];
+      if (!obj) return state;
+      const existingOverrides = (obj.properties?.subMeshOverrides || {}) as Record<string, any>;
+      const prevEntry = existingOverrides[meshKey] || {};
+      const nextEntry = {
+        ...prevEntry,
+        ...patch,
+        ...(patch.material
+          ? { material: { ...(prevEntry.material || {}), ...patch.material } }
+          : {}),
+      };
+      const updatedObjects = {
+        ...state.objects,
+        [objectId]: {
+          ...obj,
+          properties: {
+            ...obj.properties,
+            subMeshOverrides: {
+              ...existingOverrides,
+              [meshKey]: nextEntry,
+            },
+          },
+        },
+      };
+      const updatedScenes = { ...state.scenes };
+      if (state.activeSceneId && updatedScenes[state.activeSceneId]) {
+        updatedScenes[state.activeSceneId] = {
+          ...updatedScenes[state.activeSceneId],
+          objects: updatedObjects,
+        };
+      }
+      const now = Date.now();
+      const shouldPushHistory = lastEditedObjectId !== `${objectId}:${meshKey}` || now - lastSnapshotTime > 600;
+      const newPast = shouldPushHistory ? [...state.past.slice(-49), createSnapshot(state)] : state.past;
+      if (shouldPushHistory) {
+        lastEditedObjectId = `${objectId}:${meshKey}`;
+        lastSnapshotTime = now;
+      }
+      return {
+        objects: updatedObjects,
+        scenes: updatedScenes,
+        past: newPast,
+        future: shouldPushHistory ? [] : state.future,
+        hasUnsavedChanges: true,
+      };
+    }),
+  resetSubMeshOverride: (objectId, meshKey) =>
+    set((state) => {
+      const obj = state.objects[objectId];
+      if (!obj) return state;
+      const existingOverrides = { ...((obj.properties?.subMeshOverrides || {}) as Record<string, any>) };
+      if (!(meshKey in existingOverrides)) return state;
+      delete existingOverrides[meshKey];
+      const updatedObjects = {
+        ...state.objects,
+        [objectId]: {
+          ...obj,
+          properties: {
+            ...obj.properties,
+            subMeshOverrides: existingOverrides,
+          },
+        },
+      };
+      const updatedScenes = { ...state.scenes };
+      if (state.activeSceneId && updatedScenes[state.activeSceneId]) {
+        updatedScenes[state.activeSceneId] = {
+          ...updatedScenes[state.activeSceneId],
+          objects: updatedObjects,
+        };
+      }
+      return {
+        objects: updatedObjects,
+        scenes: updatedScenes,
+        past: [...state.past.slice(-49), createSnapshot(state)],
+        future: [],
+        hasUnsavedChanges: true,
+      };
+    }),
   
   setTargetDprScale: (scale) => set({ targetDprScale: scale }),
   setShadowQualityPreset: (preset) => set({ shadowQualityPreset: preset }),
