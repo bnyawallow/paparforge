@@ -5,6 +5,7 @@ import { DEFAULT_ART_POSTER_TEXTURE } from '../../lib/arTargetTexture';
 import { fileToDataUrl } from '../../lib/fileUtils';
 import { v4 as uuidv4 } from 'uuid';
 import { MarkerManagerModal } from '../toolbar/MarkerManagerModal';
+import { QuickFavoritesStrip } from './QuickFavoritesStrip';
 import { 
   Image as ImageIcon, 
   Video, 
@@ -45,12 +46,14 @@ import {
   Car,
   UtensilsCrossed,
   TreePine,
-  Cpu
+  Cpu,
+  Smile,
+  Crosshair
 } from 'lucide-react';
 import { SketchfabBrowser, CURATED_3D_ARCHIVE } from './SketchfabBrowser';
 import { CatalogBrowser } from './CatalogBrowser';
 import { OFFICIAL_ASSET_CATALOG } from '../../lib/assets/catalog';
-import { Asset, AssetType, SceneObject } from '../../types';
+import { Asset, AssetType, FaceAnchorId, SceneObject } from '../../types';
 import { SPLINE_3D_ICONS, SplineIconMetadata } from '../viewport/Spline3DIconRenderer';
 import { SPLINE_2D_ICONS, Spline2DIconMetadata } from '../../lib/spline2DIcons';
 import { SPLINE_MATERIAL_PRESETS, getOptimizedARTextures, SplineMaterialPreset, GeneratedARTexture } from '../../lib/splineMaterials';
@@ -85,7 +88,12 @@ import { CanvaDock } from './CanvaDock';
 import { CanvaHeader } from './CanvaHeader';
 import { DiscoverView, renderButtonPreview, renderPrimitivePreview, renderMediaPreview } from './DiscoverView';
 import { AssetCard } from './AssetCard';
+import { ModelThumbnailPreview } from './ModelThumbnailPreview';
 import { MousePointerClick } from 'lucide-react';
+import { FACE_STICKER_CATALOG, FACE_SUB_COLLECTIONS } from '../../lib/face/faceStickerCatalog';
+import { FACE_LANDMARKS, FACE_LANDMARK_LIST, STUDIO_HEAD_WIDTH_METERS } from '../../lib/face/faceLandmarks';
+import { VERIFIED_GLB_ASSETS } from '../../lib/assets/verifiedCatalog';
+import { matchesFaceFilter } from './assetFilterUtils';
 
 export const COMBINED_3D_ASSETS: (ArchitecturalAsset | Real3DAsset)[] = [
   ...ARCHITECTURAL_ASSETS,
@@ -93,34 +101,23 @@ export const COMBINED_3D_ASSETS: (ArchitecturalAsset | Real3DAsset)[] = [
 ];
 
 export function renderArchitecturalPreview(asset: ArchitecturalAsset | Real3DAsset) {
+  const modelUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+  const fallbackGradient =
+    'previewGradient' in asset && asset.previewGradient
+      ? asset.previewGradient
+      : asset.previewColor || 'radial-gradient(circle, #10b981 0%, #064e3b 100%)';
+
   return (
-    <div 
-      className="w-full h-full flex flex-col items-center justify-center relative overflow-hidden rounded-lg bg-[#0d0d12] border border-white/5 group-hover:scale-105 group-hover:border-white/20 transition-all duration-300"
-    >
-      {asset.thumbnailUrl ? (
-        <img
-          src={asset.thumbnailUrl}
-          alt={asset.name}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-contain p-2 drop-shadow-md transition-transform duration-300 group-hover:scale-110"
-          onError={(e) => {
-            (e.currentTarget as HTMLElement).style.display = 'none';
-            const fallback = e.currentTarget.parentElement?.querySelector('.asset-icon-fallback') as HTMLElement | null;
-            if (fallback) fallback.style.display = 'flex';
-          }}
-        />
-      ) : null}
-      <div 
-        className="asset-icon-fallback w-full h-full flex flex-col items-center justify-center"
-        style={{ 
-          display: asset.thumbnailUrl ? 'none' : 'flex',
-          background: ('previewGradient' in asset && asset.previewGradient) ? asset.previewGradient : (asset.previewColor || 'radial-gradient(circle, #10b981 0%, #064e3b 100%)')
-        }}
-      >
-        <span className="text-3xl drop-shadow-md select-none">{asset.icon}</span>
-      </div>
-      <span className="absolute bottom-1.5 right-1.5 text-[8px] font-mono font-bold tracking-wider uppercase text-white/90 bg-black/60 px-1.5 py-0.5 rounded backdrop-blur-xs border border-white/10">
+    <div className="w-full h-full flex flex-col items-center justify-center relative overflow-hidden rounded-lg bg-[#0d0d12] border border-white/5 group-hover:scale-105 group-hover:border-white/20 transition-all duration-300">
+      <ModelThumbnailPreview
+        thumbnailUrl={asset.thumbnailUrl}
+        modelUrl={modelUrl}
+        alt={asset.name}
+        className="w-full h-full object-contain p-2 drop-shadow-md transition-transform duration-300 group-hover:scale-110"
+        fallbackIcon={asset.icon}
+        fallbackGradient={fallbackGradient}
+      />
+      <span className="absolute bottom-1.5 right-1.5 text-[8px] font-mono font-bold tracking-wider uppercase text-white/90 bg-black/60 px-1.5 py-0.5 rounded border border-white/10">
         {asset.category}
       </span>
     </div>
@@ -425,7 +422,7 @@ const PRESET_MODELS = [
     name: 'Tropical Flamingo',
     type: 'model' as AssetType,
     url: 'https://threejs.org/examples/models/gltf/Flamingo.glb',
-    thumbnail: 'https://images.unsplash.com/photo-1548681528-6a5c45b66b42?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     category: 'Animals',
     description: 'Animated flying tropical flamingo mesh',
   },
@@ -443,7 +440,7 @@ const PRESET_MODELS = [
     name: 'Exotic Parrot',
     type: 'model' as AssetType,
     url: 'https://threejs.org/examples/models/gltf/Parrot.glb',
-    thumbnail: 'https://images.unsplash.com/photo-1552728089-57bdde30beb3?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     category: 'Animals',
     description: 'Animated flying jungle parrot mesh',
   },
@@ -674,13 +671,18 @@ export function AssetBrowser() {
     setIsAssetBrowserOpen,
     replaceTargetObjectId,
     setReplaceTargetObjectId,
-    replaceObjectAsset
+    replaceObjectAsset,
+    setPendingPlacementAsset
   } = useEditorStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const storeAssetBrowserTab = useEditorStore(state => state.assetBrowserTab);
   const [activeTab, setActiveTab] = useState<CategoryTab>('discover');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [faceAnchorFilter, setFaceAnchorFilter] = useState<'all' | FaceAnchorId>('all');
+  const [faceModeFilter, setFaceModeFilter] = useState<'all' | '2d-decal' | '3d-hybrid'>('all');
+
+  const isSpatialPlacementMode = settings.trackingMode === 'surface' || settings.trackingMode === 'world';
 
   const selectedObj = selectedObjectId ? objects[selectedObjectId] : null;
   const isTextSelected = Boolean(selectedObj && (selectedObj.type === 'text' || selectedObj.type === 'hudText' || selectedObj.type === 'button'));
@@ -693,6 +695,8 @@ export function AssetBrowser() {
   // Reset filter chip to 'All' whenever changing tabs to prevent hiding assets
   useEffect(() => {
     setActiveFilterChip('All');
+    setFaceAnchorFilter('all');
+    setFaceModeFilter('all');
   }, [activeTab]);
   const [selectedIconMaterialStyle, setSelectedIconMaterialStyle] = useState<string>('glossy');
   const [playingSoundId, setPlayingSoundId] = useState<string | null>(null);
@@ -706,6 +710,18 @@ export function AssetBrowser() {
   const [importProgress, setImportProgress] = useState<{ fileName: string; progress: number; status: string } | null>(null);
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
   const [recentAssets, setRecentAssets] = useState<any[]>([]);
+  const [hasEverOpened, setHasEverOpened] = useState<boolean>(isAssetBrowserOpen);
+  const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ discover: true });
+
+  useEffect(() => {
+    if (isAssetBrowserOpen && !hasEverOpened) {
+      setHasEverOpened(true);
+    }
+  }, [isAssetBrowserOpen, hasEverOpened]);
+
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+  }, [activeTab]);
 
   // Sync store asset tab if opened externally
   useEffect(() => {
@@ -716,7 +732,7 @@ export function AssetBrowser() {
         setActiveTab('discover');
       } else {
         const isValidTab = [
-          'discover', 'catalog', 'buildings', 'vehicles', 'food', 'furniture', 'nature', 'machines',
+          'discover', 'face', 'catalog', 'buildings', 'vehicles', 'food', 'furniture', 'nature', 'machines',
           'architecture', 'elements', 'primitives', 'media', 'buttons', 'text-styles', 'ui-kits', 
           'materials', 'textures', 'audio', 'lighting', 'markers', 
           'sketchfab', 'uploads', 'layouts'
@@ -746,10 +762,9 @@ export function AssetBrowser() {
     } catch (e) {}
   }, []);
 
-  // Reset filter chip when tab changes
+  // Keep searchQuery when switching tabs so browsing stays fluid
   useEffect(() => {
     setActiveFilterChip('All');
-    setSearchQuery('');
   }, [activeTab]);
 
   const toggleFavorite = (id: string) => {
@@ -1126,6 +1141,55 @@ export function AssetBrowser() {
     const pct = Math.round((asset.categoryProportionFactor || 0.5) * (asset.maxPlacementPercent || 50));
     showToast(`Added "${asset.name}" (proportionally scaled to ${pct}% of AR Target)`);
     addToRecentAssets({ id: asset.id, name: asset.name, type: 'Furniture', description: asset.description });
+    handleAssetAddedSuccess();
+  };
+
+  const handlePlaceWithGhostReticle = (asset: ArchitecturalAsset | Real3DAsset) => {
+    playCachedAudio('/sounds/click.wav', false, 0.4);
+    setPendingPlacementAsset({
+      id: asset.id,
+      name: asset.name,
+      assetType: 'model',
+      payload: {
+        createObject: asset.createObject,
+        arTargetWidth: 1.0,
+      },
+    });
+    setIsAssetBrowserOpen(false);
+    useEditorStore.getState().addToast(`Move cursor over floor or wall and click to place "${asset.name}"`);
+  };
+
+  const handleAddFaceSticker = (asset: Real3DAsset) => {
+    playCachedAudio('/sounds/click.wav', false, 0.4);
+
+    if (replaceTargetObjectId && objects[replaceTargetObjectId]) {
+      const created = asset.createObject(replaceTargetObjectId, STUDIO_HEAD_WIDTH_METERS);
+      replaceObjectAsset(replaceTargetObjectId, {
+        type: 'image',
+        name: created.name,
+        properties: {
+          ...created.properties,
+        },
+      });
+      showToast(`Replaced with "${asset.name}"`);
+      setReplaceTargetObjectId(null);
+      handleAssetAddedSuccess();
+      return;
+    }
+
+    const newId = uuidv4();
+    const newObj = asset.createObject(newId, STUDIO_HEAD_WIDTH_METERS);
+    // addObject automatically ensures a Face Target exists, auto-parents, snaps to landmark, and scales proportionally
+    addObject(newObj);
+    useEditorStore.getState().selectObject(newId);
+    const lm = FACE_LANDMARKS[asset.faceAnchor || 'head'];
+    showToast(`Snapped "${asset.name}" to ${lm.shortLabel} (17cm Studio Head)`);
+    addToRecentAssets({
+      id: asset.id,
+      name: asset.name,
+      type: 'Face Sticker',
+      thumbnail: asset.thumbnailUrl,
+    });
     handleAssetAddedSuccess();
   };
 
@@ -1639,6 +1703,8 @@ export function AssetBrowser() {
   // Filter chips per category
   const filterChipsForTab = useMemo(() => {
     switch (activeTab) {
+      case 'face':
+        return ['All', ...FACE_SUB_COLLECTIONS];
       case 'catalog':
         return ['All', 'Kenney', 'Quaternius', 'Poly Haven', 'Khronos', 'NASA', 'Sketchfab', '3D Model', 'Texture', 'HDRI', 'CC0', 'CC-BY'];
       case 'buildings':
@@ -1687,6 +1753,7 @@ export function AssetBrowser() {
   // Asset counts for dock badges
   const categoryCounts = useMemo(() => {
     return {
+      'face': FACE_STICKER_CATALOG.length,
       'catalog': OFFICIAL_ASSET_CATALOG.length,
       'buildings': BUILDING_ASSETS.length,
       'vehicles': VEHICLES_ASSETS.length,
@@ -1723,19 +1790,60 @@ export function AssetBrowser() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAssetBrowserOpen, setIsAssetBrowserOpen]);
 
-  if (!isAssetBrowserOpen) return null;
+  if (!hasEverOpened) return null;
+
+  const handleSelectQuickAsset = (asset: any) => {
+    if (asset.type === 'Face Sticker') {
+      const found = FACE_STICKER_CATALOG.find(f => f.id === asset.id);
+      if (found) handleAddFaceSticker(found);
+    } else if (asset.type === '3D Model' || asset.type === 'model') {
+      const found = PRESET_MODELS.find(m => m.id === asset.id || m.name === asset.name);
+      if (found) handleAddPresetModel(found);
+    } else if (asset.type === '3D Icon') {
+      const found = SPLINE_3D_ICONS.find(i => i.name === asset.name);
+      if (found) handleAdd3DIcon(found);
+    } else if (asset.type === 'UI Kit') {
+      const found = UI_KIT_PRESETS.find(p => p.id === asset.id);
+      if (found) handleAddUIKit(found);
+    } else if (asset.type === 'Text Style') {
+      const found = TEXT_STYLE_PRESETS.find(t => t.id === asset.id);
+      if (found) handleAddTextStyle(found);
+    } else if (asset.type === 'Material') {
+      const found = SPLINE_MATERIAL_PRESETS.find(m => m.id === asset.id);
+      if (found) handleApplySplineMaterial(found);
+    } else if (asset.type === 'Audio SFX') {
+      const found = SPLINE_SOUND_PRESETS.find(s => s.id === asset.id);
+      if (found) handleAddSound(found);
+    } else if (asset.type === 'Button') {
+      const found = BUTTON_TEMPLATES.find(b => b.id === asset.id);
+      if (found) handleAddButtonTemplate(found);
+    } else if (asset.type === 'Primitive') {
+      const found = PRIMITIVE_TEMPLATES.find(p => p.id === asset.id);
+      if (found) handleAddPrimitiveTemplate(found);
+    } else if (asset.type === 'Media' || asset.type === 'youtube') {
+      const found = MEDIA_WIDGET_TEMPLATES.find(m => m.id === asset.id);
+      if (found) handleAddMediaTemplate(found);
+    }
+  };
 
   const gridColsClass = density === 'comfortable' 
     ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
     : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-0 sm:p-6 animate-in fade-in duration-200">
-      <div className="w-full h-full sm:max-w-7xl sm:max-h-[90vh] rounded-none sm:rounded-2xl overflow-hidden border-0 sm:border border-white/10 bg-[#0F0F14] flex flex-col relative select-none shadow-[0_25px_80px_rgba(0,0,0,0.8)] ring-1 ring-white/5 animate-in zoom-in-95 duration-200">
+    <div
+      aria-hidden={!isAssetBrowserOpen}
+      className={
+        isAssetBrowserOpen
+          ? 'fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-0 sm:p-6'
+          : 'hidden pointer-events-none'
+      }
+    >
+      <div className="w-full h-full sm:max-w-7xl sm:max-h-[90vh] rounded-none sm:rounded-2xl overflow-hidden border-0 sm:border border-white/10 bg-[#0F0F14] flex flex-col relative select-none shadow-[0_25px_80px_rgba(0,0,0,0.8)] ring-1 ring-white/5">
         
         {/* Toast Notification */}
         {notification && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-2xl border border-white/20 z-50 flex items-center gap-2 animate-bounce">
+          <div className="absolute top-16 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-2xl border border-white/20 z-50 flex items-center gap-2">
             <Sparkles size={13} className="text-yellow-300" />
             <span>{notification}</span>
           </div>
@@ -1776,6 +1884,14 @@ export function AssetBrowser() {
           onSelectFilterChip={setActiveFilterChip}
         />
 
+        {/* Pinned Quick Favorites & Recent Strip */}
+        <QuickFavoritesStrip
+          favorites={favorites}
+          recentAssets={recentAssets}
+          onSelect={handleSelectQuickAsset}
+          onToggleFavorite={toggleFavorite}
+        />
+
         {/* Hidden File Input */}
         <input 
           type="file" 
@@ -1800,40 +1916,12 @@ export function AssetBrowser() {
           <div className="flex-1 flex flex-col overflow-hidden bg-[#0A0A0E]">
             
             {/* 1. DISCOVER VIEW (Home / For You) */}
-            {activeTab === 'discover' && !searchQuery && (
+            {visitedTabs['discover'] && (
+              <div className={activeTab === 'discover' && !searchQuery ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <DiscoverView
                 onNavigateTab={setActiveTab}
                 recentAssets={recentAssets}
-                onSelectRecentAsset={(asset) => {
-                  if (asset.type === '3D Model' || asset.type === 'model') {
-                    const found = PRESET_MODELS.find(m => m.id === asset.id || m.name === asset.name);
-                    if (found) handleAddPresetModel(found);
-                  } else if (asset.type === '3D Icon') {
-                    const found = SPLINE_3D_ICONS.find(i => i.name === asset.name);
-                    if (found) handleAdd3DIcon(found);
-                  } else if (asset.type === 'UI Kit') {
-                    const found = UI_KIT_PRESETS.find(p => p.id === asset.id);
-                    if (found) handleAddUIKit(found);
-                  } else if (asset.type === 'Text Style') {
-                    const found = TEXT_STYLE_PRESETS.find(t => t.id === asset.id);
-                    if (found) handleAddTextStyle(found);
-                  } else if (asset.type === 'Material') {
-                    const found = SPLINE_MATERIAL_PRESETS.find(m => m.id === asset.id);
-                    if (found) handleApplySplineMaterial(found);
-                  } else if (asset.type === 'Audio SFX') {
-                    const found = SPLINE_SOUND_PRESETS.find(s => s.id === asset.id);
-                    if (found) handleAddSound(found);
-                  } else if (asset.type === 'Button') {
-                    const found = BUTTON_TEMPLATES.find(b => b.id === asset.id);
-                    if (found) handleAddButtonTemplate(found);
-                  } else if (asset.type === 'Primitive') {
-                    const found = PRIMITIVE_TEMPLATES.find(p => p.id === asset.id);
-                    if (found) handleAddPrimitiveTemplate(found);
-                  } else if (asset.type === 'Media' || asset.type === 'youtube') {
-                    const found = MEDIA_WIDGET_TEMPLATES.find(m => m.id === asset.id);
-                    if (found) handleAddMediaTemplate(found);
-                  }
-                }}
+                onSelectRecentAsset={handleSelectQuickAsset}
                 onAdd3DIcon={handleAdd3DIcon}
                 onAddUIKit={handleAddUIKit}
                 onAddTextStyle={handleAddTextStyle}
@@ -1845,6 +1933,7 @@ export function AssetBrowser() {
                 playingSoundId={playingSoundId}
                 onPlaySoundToggle={handlePlaySoundToggle}
               />
+              </div>
             )}
 
             {/* Global Search Results for Discover Tab */}
@@ -2004,6 +2093,7 @@ export function AssetBrowser() {
                             badge="3D MODEL"
                             badgeColor="bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
                             thumbnail={model.thumbnail}
+                            modelUrl={model.url}
                             description={model.description}
                             isFavorite={!!favorites[model.id]}
                             onToggleFavorite={() => toggleFavorite(model.id)}
@@ -2013,16 +2103,189 @@ export function AssetBrowser() {
                     </div>
                   </section>
                 )}
+                {/* Face AR Sticker Matches */}
+                {FACE_STICKER_CATALOG.some(f => matchesFaceFilter(f, 'All', 'all', 'all', searchQuery)) && (
+                  <section className="space-y-3">
+                    <h4 className="text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Smile size={13} />
+                      <span>Face AR Hybrid Stickers</span>
+                    </h4>
+                    <div className={`grid ${gridColsClass} gap-3`}>
+                      {FACE_STICKER_CATALOG
+                        .filter(f => matchesFaceFilter(f, 'All', 'all', 'all', searchQuery))
+                        .slice(0, 12)
+                        .map(sticker => (
+                          <AssetCard
+                            key={sticker.id}
+                            id={sticker.id}
+                            name={sticker.name}
+                            badge={sticker.badge}
+                            badgeColor={sticker.badgeColor}
+                            thumbnail={sticker.thumbnailUrl}
+                            description={sticker.description}
+                            metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} · ${sticker.stickerMode === '3d-hybrid' ? '3D Hybrid' : '2D Decal'}`}
+                            isFavorite={!!favorites[sticker.id]}
+                            onToggleFavorite={() => toggleFavorite(sticker.id)}
+                            onSelect={() => handleAddFaceSticker(sticker)}
+                          />
+                        ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {/* FACE AR STICKERS TAB (112 2D & 3D Hybrid Packs) */}
+            {visitedTabs['face'] && (
+              <div className={activeTab === 'face' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
+              <div className="flex-1 overflow-y-auto p-6 space-y-5 scrollbar-thin">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center text-purple-300 border border-purple-500/30">
+                      <Smile size={17} />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-white tracking-wide">
+                        Face AR Sticker Packs ({FACE_STICKER_CATALOG.length})
+                      </h3>
+                      <p className="text-[11px] text-gray-400">
+                        2D decals & 3D hybrid stickers auto-parented, landmark-snapped, and scaled to 17 cm Studio Head
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-white/5 p-1 rounded-lg border border-white/10 text-[10px]">
+                      {(['all', '2d-decal', '3d-hybrid'] as const).map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => setFaceModeFilter(m)}
+                          className={`px-2 py-0.5 rounded font-semibold transition-colors cursor-pointer ${
+                            faceModeFilter === m
+                              ? 'bg-purple-600 text-white'
+                              : 'text-gray-400 hover:text-white'
+                          }`}
+                        >
+                          {m === 'all' ? 'All Modes' : m === '3d-hybrid' ? '3D Hybrid' : '2D Decal'}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-xs text-gray-400 font-mono tabular-nums">
+                      {FACE_STICKER_CATALOG.filter(f =>
+                        matchesFaceFilter(f, activeFilterChip, faceAnchorFilter, faceModeFilter, searchQuery)
+                      ).length} items
+                    </span>
+                  </div>
+                </div>
+
+                {/* Verified 3D Wearables (Mobile-Ready GLBs <= 2 MB) */}
+                <div className="space-y-2.5 pb-4 border-b border-white/[0.08]">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-semibold text-zinc-100 tracking-wide">
+                      Verified 3D Wearables
+                    </h4>
+                    <span className="text-[10px] text-zinc-400">Real GLB · ≤ 2 MB</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {VERIFIED_GLB_ASSETS.filter((a) => a.category === 'Face Tracking & Masks' || a.faceAnchor).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          const store = useEditorStore.getState();
+                          const targetParent = store.rootObjects.find((id) => store.objects[id]?.type === 'imageTarget') || null;
+                          const obj = item.createObject(crypto.randomUUID());
+                          obj.parentId = targetParent;
+                          obj.position = [0, 0.14, 0.04];
+                          store.addObject(obj, targetParent || undefined);
+                          store.selectObject(obj.id);
+                          if (item.faceAnchor) {
+                            store.updateSettings({ faceAnchor: item.faceAnchor });
+                          }
+                          store.addToast(`Added ${item.name} (${item.sizeLabel})`);
+                          setIsAssetBrowserOpen(false);
+                        }}
+                        className="p-3 rounded-xl border border-white/10 bg-zinc-900/70 hover:bg-indigo-600/15 hover:border-indigo-400/50 text-left transition-colors cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[9.5px] font-mono tabular-nums text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                            {item.sizeLabel}
+                          </span>
+                          <span className="text-[9.5px] font-mono text-zinc-400 truncate max-w-[90px]">{item.sourceLabel}</span>
+                        </div>
+                        <div className="text-xs font-semibold text-zinc-100 group-hover:text-white truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-[10px] text-zinc-400 line-clamp-1 mt-0.5">
+                          {item.description}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Landmark Quick Filter Row */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mr-1 shrink-0">
+                    Landmark:
+                  </span>
+                  <button
+                    onClick={() => setFaceAnchorFilter('all')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      faceAnchorFilter === 'all'
+                        ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50'
+                        : 'bg-white/5 text-gray-400 hover:text-white border border-white/5'
+                    }`}
+                  >
+                    All Landmarks
+                  </button>
+                  {FACE_LANDMARK_LIST.map((lm) => (
+                    <button
+                      key={lm.id}
+                      onClick={() => setFaceAnchorFilter(lm.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        faceAnchorFilter === lm.id
+                          ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50'
+                          : 'bg-white/5 text-gray-400 hover:text-white border border-white/5'
+                      }`}
+                    >
+                      {lm.shortLabel}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={`grid ${gridColsClass} gap-4`}>
+                  {FACE_STICKER_CATALOG
+                    .filter(f => matchesFaceFilter(f, activeFilterChip, faceAnchorFilter, faceModeFilter, searchQuery))
+                    .map((sticker) => (
+                      <AssetCard
+                        key={sticker.id}
+                        id={sticker.id}
+                        name={sticker.name}
+                        badge={sticker.badge}
+                        badgeColor={sticker.badgeColor}
+                        thumbnail={sticker.thumbnailUrl}
+                        description={sticker.description}
+                        metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} · ${sticker.stickerMode === '3d-hybrid' ? '3D Hybrid' : '2D Decal'}`}
+                        isFavorite={!!favorites[sticker.id]}
+                        onToggleFavorite={() => toggleFavorite(sticker.id)}
+                        onSelect={() => handleAddFaceSticker(sticker)}
+                      />
+                    ))}
+                </div>
+              </div>
               </div>
             )}
 
             {/* OFFICIAL ASSET CATALOG (Kenney, Quaternius, Poly Haven, Khronos, NASA, Sketchfab) */}
-            {activeTab === 'catalog' && (
+            {visitedTabs['catalog'] && (
+              <div className={activeTab === 'catalog' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <CatalogBrowser onAssetAdded={handleAssetAddedSuccess} />
+              </div>
             )}
 
             {/* ARCHITECTURE & REAL 3D ASSETS TAB (Furniture, Electronics, Vehicles, Machines, Nature, Props) */}
-            {activeTab === 'architecture' && (
+            {visitedTabs['architecture'] && (
+              <div className={activeTab === 'architecture' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2092,14 +2355,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* BUILDINGS TAB */}
-            {activeTab === 'buildings' && (
+            {visitedTabs['buildings'] && (
+              <div className={activeTab === 'buildings' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2161,14 +2428,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* VEHICLES TAB */}
-            {activeTab === 'vehicles' && (
+            {visitedTabs['vehicles'] && (
+              <div className={activeTab === 'vehicles' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2228,14 +2499,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* FOOD & UTENSILS TAB */}
-            {activeTab === 'food' && (
+            {visitedTabs['food'] && (
+              <div className={activeTab === 'food' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2297,14 +2572,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* FURNITURE TAB */}
-            {activeTab === 'furniture' && (
+            {visitedTabs['furniture'] && (
+              <div className={activeTab === 'furniture' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2358,14 +2637,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* NATURE TAB */}
-            {activeTab === 'nature' && (
+            {visitedTabs['nature'] && (
+              <div className={activeTab === 'nature' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2417,14 +2700,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* MACHINES & ELECTRONICS TAB */}
-            {activeTab === 'machines' && (
+            {visitedTabs['machines'] && (
+              <div className={activeTab === 'machines' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2476,14 +2763,18 @@ export function AssetBrowser() {
                         isFavorite={!!favorites[asset.id]}
                         onToggleFavorite={() => toggleFavorite(asset.id)}
                         onSelect={() => handleAddArchitecturalAsset(asset)}
+                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                        secondaryActionLabel="Click to Place"
                       />
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* PRIMITIVES TAB (Basic Geometry, Shapes, Textured & Sci-Fi Primitives) */}
-            {activeTab === 'primitives' && (
+            {visitedTabs['primitives'] && (
+              <div className={activeTab === 'primitives' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2527,10 +2818,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* MEDIA & YOUTUBE TAB (Interactive YouTube Screens, Videos, Hotspots, Embeds) */}
-            {activeTab === 'media' && (
+            {visitedTabs['media'] && (
+              <div className={activeTab === 'media' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2574,10 +2867,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 2. BUTTONS TAB (Canva Interactive Buttons & CTAs) */}
-            {activeTab === 'buttons' && (
+            {visitedTabs['buttons'] && (
+              <div className={activeTab === 'buttons' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -2621,10 +2916,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 3. ELEMENTS TAB (3D Icons, Textured Primitives, 2D Vectors, Shapes, 3D Models) */}
-            {activeTab === 'elements' && (
+            {visitedTabs['elements'] && (
+              <div className={activeTab === 'elements' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 {/* 3D Icons Section */}
                 {(activeFilterChip === 'All' || activeFilterChip === '3D Icons') && (
@@ -2786,6 +3083,7 @@ export function AssetBrowser() {
                             badge="3D MODEL"
                             badgeColor="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 font-bold"
                             thumbnail={model.thumbnail}
+                            modelUrl={model.url}
                             description={model.description}
                             isFavorite={!!favorites[model.id]}
                             onToggleFavorite={() => toggleFavorite(model.id)}
@@ -2804,6 +3102,7 @@ export function AssetBrowser() {
                             badge={item.platform.toUpperCase()}
                             badgeColor="bg-blue-500/20 text-blue-300 border-blue-500/30 font-bold"
                             thumbnail={item.thumbnail}
+                            modelUrl={item.url}
                             description={`${item.platform} • ${item.creator}`}
                             metaText={item.priceText}
                             isFavorite={!!favorites[item.id]}
@@ -2867,10 +3166,12 @@ export function AssetBrowser() {
                   </section>
                 )}
               </div>
+              </div>
             )}
 
             {/* 3. UI KITS TAB */}
-            {activeTab === 'ui-kits' && (
+            {visitedTabs['ui-kits'] && (
+              <div className={activeTab === 'ui-kits' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4`}>
                   {UI_KIT_PRESETS
@@ -2909,10 +3210,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 4. TEXT STYLES TAB */}
-            {activeTab === 'text-styles' && (
+            {visitedTabs['text-styles'] && (
+              <div className={activeTab === 'text-styles' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 {/* Contextual Header: Selected Text editor OR Canva Quick-Add Banner */}
                 {isTextSelected ? (
@@ -3079,10 +3382,12 @@ export function AssetBrowser() {
                   </div>
                 </div>
               </div>
+              </div>
             )}
 
             {/* 5. MATERIALS TAB */}
-            {activeTab === 'materials' && (
+            {visitedTabs['materials'] && (
+              <div className={activeTab === 'materials' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid ${gridColsClass} gap-3`}>
                   {SPLINE_MATERIAL_PRESETS
@@ -3115,10 +3420,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 6. TEXTURES TAB */}
-            {activeTab === 'textures' && (
+            {visitedTabs['textures'] && (
+              <div className={activeTab === 'textures' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid ${gridColsClass} gap-3`}>
                   {getOptimizedARTextures()
@@ -3144,10 +3451,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 7. AUDIO TAB */}
-            {activeTab === 'audio' && (
+            {visitedTabs['audio'] && (
+              <div className={activeTab === 'audio' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className={`grid ${gridColsClass} gap-3`}>
                   {SPLINE_SOUND_PRESETS
@@ -3175,10 +3484,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 8. LIGHTING TAB */}
-            {activeTab === 'lighting' && (
+            {visitedTabs['lighting'] && (
+              <div className={activeTab === 'lighting' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                   {LIGHTING_PRESETS
@@ -3213,10 +3524,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 9. MARKERS TAB */}
-            {activeTab === 'markers' && (
+            {visitedTabs['markers'] && (
+              <div className={activeTab === 'markers' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                   {MARKER_PRESETS
@@ -3251,10 +3564,12 @@ export function AssetBrowser() {
                     ))}
                 </div>
               </div>
+              </div>
             )}
 
             {/* 10. SKETCHFAB TAB (In-App Sketchfab & 3D Archive Browser) */}
-            {activeTab === 'sketchfab' && (
+            {visitedTabs['sketchfab'] && (
+              <div className={activeTab === 'sketchfab' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <SketchfabBrowser
                 selectedObjectId={selectedObjectId}
                 replaceTargetObjectId={replaceTargetObjectId}
@@ -3321,10 +3636,12 @@ export function AssetBrowser() {
                   }
                 }}
               />
+              </div>
             )}
 
             {/* 11. UPLOADS TAB */}
-            {activeTab === 'uploads' && (
+            {visitedTabs['uploads'] && (
+              <div className={activeTab === 'uploads' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
                 {/* Canva Drag and Drop Box */}
                 <div 
@@ -3449,10 +3766,12 @@ export function AssetBrowser() {
                   </div>
                 )}
               </div>
+              </div>
             )}
 
             {/* 12. LAYOUTS TAB */}
-            {activeTab === 'layouts' && (
+            {visitedTabs['layouts'] && (
+              <div className={activeTab === 'layouts' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                   {[
@@ -3478,6 +3797,7 @@ export function AssetBrowser() {
                     />
                   ))}
                 </div>
+              </div>
               </div>
             )}
 

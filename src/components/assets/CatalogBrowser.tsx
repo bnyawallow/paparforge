@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { OFFICIAL_ASSET_CATALOG, CatalogAssetItem, createSceneObjectFromCatalogAsset, create3DTexturePlaneFromCatalogAsset } from '../../lib/assets/catalog';
+import { ModelThumbnailPreview } from './ModelThumbnailPreview';
 import { v4 as uuidv4 } from 'uuid';
 
 interface CatalogBrowserProps {
@@ -332,27 +333,12 @@ export function CatalogBrowser({ onAssetAdded }: CatalogBrowserProps) {
                     >
                       {/* Thumbnail Container */}
                       <div className="relative aspect-square w-full bg-[#0d0d12] overflow-hidden flex items-center justify-center border-b border-white/5">
-                        <img
-                          src={item.thumbnail}
+                        <ModelThumbnailPreview
+                          thumbnailUrl={item.thumbnail}
+                          modelUrl={item.modelUrl}
                           alt={item.name}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
                           className="w-full h-full object-contain p-2.5 transition-transform duration-300 group-hover:scale-110 drop-shadow-md"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLElement).style.display = 'none';
-                            const fallback = e.currentTarget.parentElement?.querySelector('.catalog-item-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.display = 'flex';
-                          }}
                         />
-                        
-                        <div 
-                          className="catalog-item-fallback hidden w-full h-full flex-col items-center justify-center bg-gradient-to-tr from-slate-900 to-indigo-950 p-2 text-center"
-                        >
-                          <Box size={24} className="text-cyan-400 mb-1" />
-                          <span className="text-[10px] text-gray-400 font-mono font-bold leading-tight truncate w-full px-1">
-                            {item.name}
-                          </span>
-                        </div>
 
                         <div className="absolute top-2 right-2">
                           <span className="text-[8.5px] font-mono font-bold bg-black/70 text-gray-300 px-1.5 py-0.5 rounded border border-white/10 backdrop-blur-xs">
@@ -578,28 +564,12 @@ export function CatalogBrowser({ onAssetAdded }: CatalogBrowserProps) {
                     >
                       {/* Thumbnail Container */}
                       <div className="relative aspect-square w-full bg-[#0d0d12] overflow-hidden flex items-center justify-center border-b border-white/5">
-                        <img
-                          src={asset.thumbnail}
+                        <ModelThumbnailPreview
+                          thumbnailUrl={asset.thumbnail}
+                          modelUrl={asset.modelUrl}
                           alt={asset.name}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
                           className="w-full h-full object-contain p-2.5 transition-transform duration-300 group-hover:scale-110 drop-shadow-md"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLElement).style.display = 'none';
-                            const fallback = e.currentTarget.parentElement?.querySelector('.catalog-img-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.display = 'flex';
-                          }}
                         />
-                        
-                        {/* Fallback icon if remote image is blocked */}
-                        <div 
-                          className="catalog-img-fallback hidden w-full h-full flex-col items-center justify-center bg-gradient-to-tr from-slate-900 to-indigo-950 p-2 text-center"
-                        >
-                          <Box size={28} className="text-cyan-400 mb-1" />
-                          <span className="text-[10px] text-gray-400 font-mono font-bold leading-tight truncate w-full px-1">
-                            {asset.name}
-                          </span>
-                        </div>
 
                         {/* Source & Format Badges */}
                         <div className="absolute top-2 left-2 flex flex-col gap-1 items-start z-10">
@@ -751,8 +721,9 @@ export function CatalogBrowser({ onAssetAdded }: CatalogBrowserProps) {
               <div className="flex flex-col sm:flex-row gap-4">
                 {/* Thumbnail Display */}
                 <div className="w-full sm:w-48 aspect-square rounded-xl bg-[#0D0D12] border border-white/10 p-3 flex items-center justify-center shrink-0">
-                  <img
-                    src={inspectItem.thumbnail}
+                  <ModelThumbnailPreview
+                    thumbnailUrl={inspectItem.thumbnail}
+                    modelUrl={inspectItem.modelUrl}
                     alt={inspectItem.name}
                     className="w-full h-full object-contain drop-shadow-md"
                   />

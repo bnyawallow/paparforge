@@ -28,7 +28,7 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
     updateObject 
   } = useEditorStore();
 
-  const [activeTab, setActiveTab] = useState<'cloud' | 'exports' | 'developer'>('cloud');
+  const [activeTab, setActiveTab] = useState<'cloud' | 'test' | 'exports' | 'developer'>('cloud');
   const [copied, setCopied] = useState(false);
   const [publishStep, setPublishStep] = useState<'idle' | 'validating' | 'packaging' | 'optimizing' | 'deploying' | 'success'>(
     settings.publishedProjectUrl ? 'success' : 'idle'
@@ -36,6 +36,49 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
   const [publishProgress, setPublishProgress] = useState(settings.publishedProjectUrl ? 100 : 0);
   const [publishedUrl, setPublishedUrl] = useState(settings.publishedProjectUrl || '');
   const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const [testPreviewUrl, setTestPreviewUrl] = useState('');
+  const [testQrUrl, setTestQrUrl] = useState('');
+  const [testLoading, setTestLoading] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [testCopied, setTestCopied] = useState(false);
+
+  const generateInstantTestPreview = async () => {
+    try {
+      setTestLoading(true);
+      setTestError(null);
+      const storeState = useEditorStore.getState();
+      const tempId = `preview-${storeState.currentProjectId || Math.random().toString(36).substring(2, 8)}`;
+      const html = generateAFrameScene({
+        ...storeState,
+        settings: { ...storeState.settings, publishedProjectId: tempId },
+      });
+      const res = await fetch('/api/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: tempId, html }),
+      });
+      if (!res.ok) throw new Error('Preview server unavailable');
+      const json = await res.json();
+      const fullUrl = `${window.location.origin}${json.url || `/s/${tempId}`}`;
+      setTestPreviewUrl(fullUrl);
+      const qrData = await QRCode.toDataURL(fullUrl, {
+        width: 360,
+        margin: 1,
+        errorCorrectionLevel: 'H',
+      });
+      setTestQrUrl(qrData);
+    } catch (err: any) {
+      setTestError(err?.message || 'Unable to generate instant preview link.');
+    } finally {
+      setTestLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'test' && !testPreviewUrl && !testLoading) {
+      generateInstantTestPreview();
+    }
+  }, [activeTab]);
 
   // Determine active scene and tracking mode
   const activeScene = scenes[activeSceneId];
@@ -219,15 +262,15 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
       });
       useEditorStore.getState().saveCurrentProject();
       
-      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=10-10-10&bgcolor=ffffff&data=${encodeURIComponent(result.url)}`;
+      const qr = await QRCode.toDataURL(result.url, { width: 360, margin: 1, errorCorrectionLevel: 'H' });
       setQrCodeUrl(qr);
-      useEditorStore.getState().addToast('Experience published live with all object properties!');
+      useEditorStore.getState().addToast('Experience published live!');
     } catch (err) {
       console.error('Publishing failed:', err);
-      setPublishStep('success'); // Fallback to serverless demo
+      setPublishStep('success');
       const url = `${window.location.origin}/papar/local-demo-only`;
       setPublishedUrl(url);
-      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=10-10-10&bgcolor=ffffff&data=${encodeURIComponent(url)}`;
+      const qr = await QRCode.toDataURL(url, { width: 360, margin: 1, errorCorrectionLevel: 'H' }).catch(() => '');
       setQrCodeUrl(qr);
     }
   };
@@ -325,8 +368,19 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
               : 'border-transparent text-gray-500 hover:text-gray-300'
           }`}
         >
-          <Globe size={14} className={activeTab === 'cloud' ? 'text-blue-400' : ''} />
-          <span>Cloud Deployment</span>
+          <Globe size={14} className={activeTab === 'cloud' ? 'text-indigo-400' : ''} />
+          <span>Live Link</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('test')}
+          className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 sm:py-3 text-xs font-semibold tracking-wide border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'test'
+              ? 'border-emerald-500 text-white font-bold'
+              : 'border-transparent text-gray-500 hover:text-gray-300'
+          }`}
+        >
+          <Smartphone size={14} className={activeTab === 'test' ? 'text-emerald-400' : ''} />
+          <span>Test on Phone</span>
         </button>
         <button
           onClick={() => setActiveTab('exports')}
@@ -337,7 +391,7 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
           }`}
         >
           <Box size={14} className={activeTab === 'exports' ? 'text-purple-400' : ''} />
-          <span>3D & Zappar Exports</span>
+          <span>3D Exports</span>
         </button>
         <button
           onClick={() => setActiveTab('developer')}
@@ -354,7 +408,67 @@ export function PublishModal({ onClose }: { onClose: () => void }) {
 
       {/* Modal Content Area */}
       <div className="p-3.5 sm:p-6 flex-1 overflow-y-auto min-h-0 bg-[#121212] space-y-4 touch-pan-y scrollbar-thin scrollbar-thumb-gray-800 scrollbar-track-transparent">
-        {activeTab === 'cloud' ? (
+        {activeTab === 'test' ? (
+          <div className="max-w-md mx-auto py-4 flex flex-col items-center text-center gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Scan to Test on Phone</h3>
+              <p className="text-xs text-zinc-400 mt-1">
+                Creates an instant preview link for your current {activeTrackingMode} AR scene without overwriting the published URL.
+              </p>
+            </div>
+            {testLoading ? (
+              <div className="w-48 h-48 rounded-2xl bg-zinc-900 border border-white/10 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
+                <RefreshCw size={22} className="animate-spin text-emerald-400" />
+                <span>Preparing QR preview…</span>
+              </div>
+            ) : testError ? (
+              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 space-y-2">
+                <p>{testError}</p>
+                <button
+                  onClick={generateInstantTestPreview}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-white font-medium cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : testQrUrl ? (
+              <>
+                <div className="p-3 bg-white rounded-2xl shadow-xl">
+                  <img src={testQrUrl} alt="Phone AR test QR code" className="w-48 h-48 object-contain" />
+                </div>
+                <div className="w-full flex items-center gap-2 bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-[11px] font-mono">
+                  <span className="text-emerald-400 truncate flex-1 text-left">{testPreviewUrl}</span>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(testPreviewUrl);
+                      setTestCopied(true);
+                      setTimeout(() => setTestCopied(false), 1800);
+                    }}
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                    title="Copy preview URL"
+                  >
+                    {testCopied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                  </button>
+                  <a
+                    href={testPreviewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-1 text-zinc-400 hover:text-white"
+                    title="Open preview"
+                  >
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
+                <button
+                  onClick={generateInstantTestPreview}
+                  className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw size={12} /> Rebuild Preview Snapshot
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : activeTab === 'cloud' ? (
           <div className="grid grid-cols-1 md:grid-cols-5 gap-4 sm:gap-6">
             
             {/* Left Configuration and Audit column */}

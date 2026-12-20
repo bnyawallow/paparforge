@@ -1,5 +1,26 @@
 export type Vector3Data = [number, number, number];
 
+export type FaceAnchorId =
+  | 'head'
+  | 'forehead'
+  | 'nose'
+  | 'noseTip'
+  | 'leftEye'
+  | 'rightEye'
+  | 'mouth'
+  | 'chin'
+  | 'leftEar'
+  | 'rightEar';
+
+export type ScaleReferenceCue = 'none' | 'person' | 'desk' | 'tabletop';
+
+export interface PendingPlacementAsset {
+  id: string;
+  name: string;
+  assetType: string;
+  payload: Record<string, any>;
+}
+
 export interface StateData {
   id: string;
   name: string;
@@ -176,6 +197,17 @@ export interface Asset {
   sourceUrl?: string;
 }
 
+export interface SelectionMetrics {
+  objectId: string;
+  width: number;
+  height: number;
+  depth: number;
+  maxDim: number;
+  coveragePercent: number;
+  referenceLabel: string;
+  mode: 'image' | 'face' | 'surface' | 'world';
+}
+
 export interface ProjectSettings {
   projectName: string;
   imageTargetName: string | null;
@@ -195,7 +227,8 @@ export interface ProjectSettings {
   surfaceShadowIntensity?: number;
   surfaceElevationOffset?: number;
   surfaceLightingPreset?: 'studio' | 'daylight' | 'sunset' | 'warm';
-  faceAnchor?: 'head' | 'nose' | 'forehead' | 'chin' | 'leftEye' | 'rightEye' | 'mouth';
+  editorScaleCue?: ScaleReferenceCue;
+  faceAnchor?: FaceAnchorId;
   showFaceMesh?: boolean;
   showFaceOccluder?: boolean;
   faceMotionSimEnabled?: boolean;
@@ -205,6 +238,19 @@ export interface ProjectSettings {
   faceMeshTextureUrl?: string;
   faceOccluderType?: 'sparkarRealistic' | 'robbieRealistic' | 'default' | 'none';
   faceOccluderModelUrl?: string;
+  faceHeadModel?: 'facecap' | 'classicScan';
+  faceSkinTone?: string;
+  faceSkinRoughness?: number;
+  faceSkinSheen?: number;
+  faceLightPreset?: 'studio' | 'warm' | 'cool' | 'dramatic' | 'neon';
+  faceExpressionPreset?: string;
+  faceExpressions?: Record<string, number>;
+  facePoseOffset?: [number, number, number];
+  facePaintTextureUrl?: string;
+  facePaintMirrored?: boolean;
+  facePaintColor?: string;
+  facePaintBrushSize?: number;
+  faceOccluderXray?: boolean;
   showTrackerTextureInApp?: boolean;
   showTargetTextureOverlay3D?: boolean;
   ambientColor?: string;
@@ -335,9 +381,6 @@ export interface EditorState {
   setTransformApplyMode: (mode: 'all' | 'activeStateOnly') => void;
 
   assets: Asset[];
-  editorMode: 'normal' | 'casual';
-  setEditorMode: (mode: 'normal' | 'casual') => void;
-  toggleEditorMode: () => void;
   isPreviewMode: boolean;
   liveInteractionsInDesign: boolean;
   setLiveInteractionsInDesign: (enabled: boolean) => void;
@@ -347,7 +390,16 @@ export interface EditorState {
   
   // Custom script & behavior state
   editingScriptObjectId: string | null;
-  toasts: { id: string; message: string }[];
+  toasts: { id: string; message: string; level?: 'info' | 'success' | 'warning' | 'error'; timestamp?: number; source?: string }[];
+  messageLog: { id: string; message: string; level: 'info' | 'success' | 'warning' | 'error'; timestamp: number; source?: string; count: number }[];
+  unreadAlertCount: number;
+  markAlertsRead: () => void;
+  clearMessageLog: () => void;
+  uniformScaleLocked: boolean;
+  setUniformScaleLocked: (locked: boolean) => void;
+  toggleUniformScaleLocked: () => void;
+  selectionMetrics: SelectionMetrics | null;
+  setSelectionMetrics: (metrics: SelectionMetrics | null) => void;
   arVideoPlaying: { title: string; url: string } | null;
   activeHotspotCard: { title: string; description: string; icon?: string; mediaUrl?: string; buttonText?: string; buttonUrl?: string; color?: string } | null;
   setActiveHotspotCard: (card: { title: string; description: string; icon?: string; mediaUrl?: string; buttonText?: string; buttonUrl?: string; color?: string } | null) => void;
@@ -370,10 +422,14 @@ export interface EditorState {
   surfaceDimensionOverlayEnabled: boolean;
   setSurfaceDimensionOverlayEnabled: (enabled: boolean) => void;
   toggleSurfaceDimensionOverlay: () => void;
+  pendingPlacementAsset: PendingPlacementAsset | null;
+  setPendingPlacementAsset: (asset: PendingPlacementAsset | null) => void;
+  placePendingAssetAt: (position: Vector3Data, normal?: Vector3Data) => void;
   faceMotionSimEnabled: boolean;
   setFaceMotionSimEnabled: (enabled: boolean) => void;
   toggleFaceMotionSim: () => void;
-  snapSelectedToFaceAnchor: (anchor?: string) => void;
+  snapSelectedToFaceAnchor: (anchor?: FaceAnchorId | string) => void;
+  autoScaleSelectedToHead: (ratio?: number) => void;
   gridSnapEnabled: boolean;
   gridSnapIncrement: number; // in meters (units)
   rotationSnapEnabled: boolean;
@@ -399,6 +455,13 @@ export interface EditorState {
   assetBrowserTab?: string;
   setIsAssetBrowserOpen: (open: boolean) => void;
   openAssetBrowser: (tab?: string) => void;
+  isTrackingModeModalOpen: boolean;
+  setIsTrackingModeModalOpen: (open: boolean) => void;
+  isCommandPaletteOpen: boolean;
+  setIsCommandPaletteOpen: (open: boolean) => void;
+  isolatedObjectIds: string[];
+  toggleIsolateSelected: () => void;
+  clearIsolation: () => void;
   replaceTargetObjectId: string | null;
   setReplaceTargetObjectId: (id: string | null) => void;
   replaceObjectAsset: (targetObjectId: string, newAsset: {
@@ -600,7 +663,7 @@ export interface EditorState {
   copySingleState: (state: StateData) => void;
   pasteObjectStates: (targetObjectId: string) => void;
   setEditingScriptObjectId: (id: string | null) => void;
-  addToast: (message: string) => void;
+  addToast: (message: string, level?: 'info' | 'success' | 'warning' | 'error', source?: string) => void;
   removeToast: (id: string) => void;
   setARVideoPlaying: (video: { title: string; url: string } | null) => void;
   

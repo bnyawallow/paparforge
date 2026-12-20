@@ -2,6 +2,7 @@ import { AssetType } from '../../types';
 
 export type CategoryTab = 
   | 'discover'
+  | 'face'
   | 'catalog'
   | 'buildings'
   | 'vehicles'

@@ -8,14 +8,15 @@ interface PrimitiveThumbnailProps {
 }
 
 export const PrimitiveThumbnail: React.FC<PrimitiveThumbnailProps> = ({ prim, className = 'w-full h-full', size = 80 }) => {
-  const type = prim.type;
+  const type: string = prim.type;
   const id = prim.id || '';
-  const color = prim.properties?.color || prim.previewColor || '#3b82f6';
-  const emissive = prim.properties?.emissiveColor;
-  const isWireframe = prim.properties?.wireframe;
+  const props = prim.properties as Record<string, any> | undefined;
+  const color = props?.color || prim.previewColor || '#3b82f6';
+  const emissive = props?.emissiveColor;
+  const isWireframe = Boolean(props?.wireframe);
   const isGold = id.includes('gold') || color.toLowerCase() === '#eab308';
   const isCarbon = id.includes('carbon') || color.toLowerCase() === '#27272a';
-  const isHolo = id.includes('holo') || id.includes('portal') || (prim.properties?.transmission && prim.properties.transmission > 0);
+  const isHolo = id.includes('holo') || id.includes('portal') || (typeof props?.transmission === 'number' && props.transmission > 0);
   const isMagma = id.includes('magma');
   const isMarble = id.includes('marble');
   const isCircuit = id.includes('circuit');

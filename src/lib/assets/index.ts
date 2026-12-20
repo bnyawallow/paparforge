@@ -1,71 +1,61 @@
 import { Real3DAsset, AssetCategory } from './types';
-import { ELECTRONICS_ASSETS } from './electronicsAssets';
-import { HOUSEHOLD_ASSETS } from './householdAssets';
-import { MACHINES_ASSETS } from './machinesAssets';
-import { VEHICLES_ASSETS } from './vehiclesAssets';
-import { FURNITURE_ASSETS } from './furnitureAssets';
-import { NATURE_ASSETS } from './natureAssets';
+import { VERIFIED_GLB_ASSETS, VerifiedGlbAsset, MOBILE_AR_MAX_BYTES, getVerifiedAssetsByCategory } from './verifiedCatalog';
 import { FACE_TRACKING_ASSETS } from './faceTrackingAssets';
-import { ADVERTISING_RETAIL_ASSETS } from './advertisingAssets';
-import { BUILDING_ASSETS, REALISTIC_BUILDINGS_ASSETS, CARTOON_BUILDINGS_ASSETS } from './buildingAssets';
-import { FOOD_UTENSIL_ASSETS, REALISTIC_FOOD_UTENSILS_ASSETS, CARTOON_FOOD_UTENSILS_ASSETS } from './foodUtensilAssets';
 
 export * from './types';
-export { ELECTRONICS_ASSETS } from './electronicsAssets';
-export { HOUSEHOLD_ASSETS } from './householdAssets';
-export { MACHINES_ASSETS } from './machinesAssets';
-export { 
-  VEHICLES_ASSETS,
-  EMERGENCY_VEHICLES,
-  CARTOON_VEHICLES,
-  REALISTIC_CARS,
-  COMMERCIAL_VEHICLES,
-  AVIATION_VEHICLES,
-  MARITIME_VEHICLES,
-  SPACE_VEHICLES,
-  MICROMOBILITY_VEHICLES
-} from './vehiclesAssets';
-export { FURNITURE_ASSETS } from './furnitureAssets';
-export { NATURE_ASSETS } from './natureAssets';
-export { FACE_TRACKING_ASSETS } from './faceTrackingAssets';
-export { ADVERTISING_RETAIL_ASSETS } from './advertisingAssets';
-export { 
-  BUILDING_ASSETS, 
-  REALISTIC_BUILDINGS_ASSETS, 
-  CARTOON_BUILDINGS_ASSETS 
-} from './buildingAssets';
 export {
-  FOOD_UTENSIL_ASSETS,
-  REALISTIC_FOOD_UTENSILS_ASSETS,
-  CARTOON_FOOD_UTENSILS_ASSETS
-} from './foodUtensilAssets';
+  VERIFIED_GLB_ASSETS,
+  MOBILE_AR_MAX_BYTES,
+  getVerifiedAssetsByCategory,
+};
+export type { VerifiedGlbAsset };
 
-export const REAL_3D_ASSETS: Real3DAsset[] = [
-  ...ADVERTISING_RETAIL_ASSETS,
-  ...FACE_TRACKING_ASSETS,
-  ...ELECTRONICS_ASSETS,
-  ...FURNITURE_ASSETS,
-  ...HOUSEHOLD_ASSETS,
-  ...MACHINES_ASSETS,
-  ...VEHICLES_ASSETS,
-  ...NATURE_ASSETS,
-  ...BUILDING_ASSETS,
-  ...FOOD_UTENSIL_ASSETS
-];
+const byCategory = (cat: AssetCategory): Real3DAsset[] =>
+  VERIFIED_GLB_ASSETS.filter((a) => a.category === cat);
 
-export const ALL_REAL_3D_ASSETS = REAL_3D_ASSETS;
+export const ADVERTISING_RETAIL_ASSETS: Real3DAsset[] = byCategory('Advertising & Retail');
+export const ELECTRONICS_ASSETS: Real3DAsset[] = byCategory('Electronics');
+export const FURNITURE_ASSETS: Real3DAsset[] = byCategory('Furniture');
+export const HOUSEHOLD_ASSETS: Real3DAsset[] = byCategory('Household');
+export const MACHINES_ASSETS: Real3DAsset[] = byCategory('Machines & Industrial');
+export const VEHICLES_ASSETS: Real3DAsset[] = byCategory('Vehicles');
+export const NATURE_ASSETS: Real3DAsset[] = byCategory('Nature & Outdoor');
 
-export const REAL_ASSET_CATEGORIES: AssetCategory[] = [
-  'Advertising & Retail',
-  'Face Tracking & Masks',
-  'Electronics',
-  'Furniture',
-  'Household',
-  'Machines & Industrial',
-  'Vehicles',
-  'Nature & Outdoor',
-  'Realistic Buildings',
-  'Cartoon Buildings',
-  'Realistic Food & Utensils',
-  'Cartoon Food & Treats'
-];
+export const EMERGENCY_VEHICLES: Real3DAsset[] = [];
+export const CARTOON_VEHICLES: Real3DAsset[] = [];
+export const REALISTIC_CARS: Real3DAsset[] = [];
+export const COMMERCIAL_VEHICLES: Real3DAsset[] = VEHICLES_ASSETS;
+export const AVIATION_VEHICLES: Real3DAsset[] = [];
+export const MARITIME_VEHICLES: Real3DAsset[] = [];
+export const SPACE_VEHICLES: Real3DAsset[] = VEHICLES_ASSETS.filter((v) => v.id === 'icon-rocket');
+export const MICROMOBILITY_VEHICLES: Real3DAsset[] = [];
+
+export const BUILDING_ASSETS: Real3DAsset[] = [];
+export const REALISTIC_BUILDINGS_ASSETS: Real3DAsset[] = [];
+export const CARTOON_BUILDINGS_ASSETS: Real3DAsset[] = [];
+
+export const FOOD_UTENSIL_ASSETS: Real3DAsset[] = byCategory('Realistic Food & Utensils');
+export const REALISTIC_FOOD_UTENSILS_ASSETS: Real3DAsset[] = FOOD_UTENSIL_ASSETS;
+export const CARTOON_FOOD_UTENSILS_ASSETS: Real3DAsset[] = [];
+
+export { FACE_TRACKING_ASSETS };
+
+/**
+ * Single source of truth for all 3D GLB assets in the app.
+ * Guaranteed unique, verified on disk, valid glTF binary, and <= 2 MB.
+ */
+export const REAL_3D_ASSETS: Real3DAsset[] = VERIFIED_GLB_ASSETS;
+export const ALL_REAL_3D_ASSETS: Real3DAsset[] = VERIFIED_GLB_ASSETS;
+
+export const REAL_ASSET_CATEGORIES: AssetCategory[] = (
+  [
+    'Face Tracking & Masks',
+    'Advertising & Retail',
+    'Electronics',
+    'Household',
+    'Machines & Industrial',
+    'Vehicles',
+    'Nature & Outdoor',
+    'Realistic Food & Utensils',
+  ] as AssetCategory[]
+).filter((cat) => byCategory(cat).length > 0);

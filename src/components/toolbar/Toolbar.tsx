@@ -1,9 +1,9 @@
-import React, { useState, useRef } from 'react';
-import { 
-  Settings, Edit3, Camera, Undo2, Redo2, Globe, 
-  FolderOpen, Edit2, Check, Save, Sun, Moon, LogOut, ShieldAlert, History, QrCode, Printer, LayoutTemplate,
-  Image as ImageIcon, Smile, Sliders, Gauge, Sparkles, ChevronLeft, ChevronRight, Maximize, Minimize,
-  Keyboard, Smartphone, BookOpen, HelpCircle, Gamepad2
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Settings, Edit3, Camera, Undo2, Redo2, Globe,
+  FolderOpen, Edit2, Check, Save, Sun, Moon, LogOut, ShieldAlert, History, QrCode,
+  Sliders, Gauge, Maximize, Minimize,
+  Keyboard, Smartphone, BookOpen, MoreHorizontal, Layers, Lock
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -26,11 +26,9 @@ import { useNavigate } from 'react-router-dom';
 
 export function Toolbar() {
   const t = useTheme();
-  const { 
-    isPreviewMode, 
+  const {
+    isPreviewMode,
     setPreviewMode,
-    editorMode,
-    setEditorMode,
     past,
     future,
     undo,
@@ -38,28 +36,22 @@ export function Toolbar() {
     hasUnsavedChanges,
     currentProjectId,
     settings,
-    updateSettings,
     renameProject,
     saveCurrentProject,
     addToast,
-    objects,
-    rootObjects,
-    assets,
-    importProject,
     editorTheme,
     toggleEditorTheme,
     isUIOptimizerOpen,
     setIsUIOptimizerOpen,
     isQRCodeModalOpen,
     qrCodeModalProject,
-    openQRCodeModal,
     closeQRCodeModal,
     setIsShortcutsModalOpen,
     isOnboardingModalOpen,
     setIsOnboardingModalOpen,
-    optimizeAllSceneMeshesForMobile
+    optimizeAllSceneMeshesForMobile,
   } = useEditorStore();
-  
+
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
 
@@ -70,18 +62,17 @@ export function Toolbar() {
   const [showVersions, setShowVersions] = useState(false);
   const [showMarkerStudio, setShowMarkerStudio] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
-  const [showTrackingMode, setShowTrackingMode] = useState(false);
+  const showTrackingMode = useEditorStore((s) => s.isTrackingModeModalOpen);
+  const setShowTrackingMode = useEditorStore((s) => s.setIsTrackingModeModalOpen);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempProjectName, setTempProjectName] = useState(settings.projectName);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
-  const scrollTrackRef = useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
+  useEffect(() => {
+    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('webkitfullscreenchange', handleFsChange);
     return () => {
@@ -90,13 +81,22 @@ export function Toolbar() {
     };
   }, []);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [showMoreMenu]);
+
+  useEffect(() => {
     if (typeof window !== 'undefined') {
       const completed = localStorage.getItem('ar_onboarding_completed');
       if (completed !== 'true') {
-        const timer = setTimeout(() => {
-          setIsOnboardingModalOpen(true);
-        }, 800);
+        const timer = setTimeout(() => setIsOnboardingModalOpen(true), 800);
         return () => clearTimeout(timer);
       }
     }
@@ -104,499 +104,361 @@ export function Toolbar() {
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      } else if ((document.documentElement as any).webkitRequestFullscreen) {
-        (document.documentElement as any).webkitRequestFullscreen();
-      }
+      document.documentElement.requestFullscreen?.().catch(() => {});
       localStorage.setItem('ar_editor_fullscreen_user_pref', 'enabled');
-      addToast('Full Screen enabled (saved)');
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      } else if ((document as any).webkitExitFullscreen) {
-        (document as any).webkitExitFullscreen();
-      }
+      document.exitFullscreen?.().catch(() => {});
       localStorage.setItem('ar_editor_fullscreen_user_pref', 'disabled');
-      addToast('Full Screen disabled (saved)');
     }
   };
 
-  React.useEffect(() => {
-    setTempProjectName(settings.projectName);
-  }, [settings.projectName]);
-
   const handleSaveName = () => {
-    if (!tempProjectName.trim()) {
-      addToast('Project name cannot be empty');
-      setTempProjectName(settings.projectName);
-      setIsEditingName(false);
-      return;
+    const trimmed = tempProjectName.trim();
+    if (trimmed && trimmed !== settings.projectName && currentProjectId) {
+      renameProject(currentProjectId, trimmed);
+      addToast(`Renamed to "${trimmed}"`);
     }
-    renameProject(currentProjectId, tempProjectName.trim());
-    saveCurrentProject();
     setIsEditingName(false);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSaveName();
-    } else if (e.key === 'Escape') {
-      setTempProjectName(settings.projectName);
-      setIsEditingName(false);
-    }
-  };
+  const trackingLabel =
+    settings.trackingMode === 'face'
+      ? 'Face'
+      : settings.trackingMode === 'world'
+      ? 'World'
+      : settings.trackingMode === 'surface'
+      ? 'Surface'
+      : 'Image';
 
-  const handleScrollLeft = () => {
-    if (scrollTrackRef.current) {
-      scrollTrackRef.current.scrollBy({ left: -140, behavior: 'smooth' });
-    }
-  };
-
-  const handleScrollRight = () => {
-    if (scrollTrackRef.current) {
-      scrollTrackRef.current.scrollBy({ left: 140, behavior: 'smooth' });
-    }
-  };
+  const subtleBtn = t.isLight
+    ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 border-transparent'
+    : 'text-zinc-300 hover:text-white hover:bg-white/[0.07] border-transparent';
 
   return (
     <>
-      <header className={`h-14 border-b flex items-center justify-between px-1.5 sm:px-3 shrink-0 relative z-30 select-none overflow-visible w-full ${t.isLight ? 'bg-white border-gray-200 text-gray-800' : 'bg-[#141414] border-[#2A2A2A] text-white'}`}>
-        {/* 1. Left Section: Logo & Project Switcher (Pinned, never clipped) */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 z-10">
+      <header
+        className={`h-12 border-b flex items-center justify-between px-2.5 sm:px-3.5 shrink-0 relative z-30 select-none w-full ${
+          t.isLight
+            ? 'bg-white border-zinc-200 text-zinc-900'
+            : 'bg-[#111114] border-white/[0.08] text-zinc-100'
+        }`}
+      >
+        {/* LEFT: Brand, Projects & Editable Project Name */}
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
           <PapARForgeLogo size="sm" />
-
-          <div className={`h-4 w-[1px] hidden xs:block ${t.isLight ? 'bg-gray-200' : 'bg-[#2A2A2A]'}`} />
-
+          <div className={`h-4 w-px ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
           <button
             onClick={() => useEditorStore.getState().closeProject()}
-            className={`p-1.5 rounded-lg transition-all duration-100 flex items-center gap-1 cursor-pointer text-xs font-bold shadow-sm shrink-0 ${
-              t.isLight 
-                ? 'bg-gray-50 hover:bg-gray-100 text-[#4B5563] hover:text-gray-900 border border-gray-200' 
-                : 'bg-[#1A1A1A] hover:bg-[#222] text-[#AAA] hover:text-white border border-[#2A2A2A]'
-            }`}
-            title="Return to Projects Manager"
+            className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
+            title="Back to Projects"
           >
-            <FolderOpen size={13} className="text-blue-400" />
-            <span className="hidden md:inline text-[10px] uppercase tracking-wider font-extrabold">Projects</span>
+            <FolderOpen size={13} className="text-zinc-400" />
+            <span className="hidden md:inline">Projects</span>
           </button>
 
           {isEditingName ? (
-            <div className={`flex items-center gap-1 border px-1.5 py-0.5 rounded-lg shrink-0 ${t.isLight ? 'bg-gray-50 border-blue-400' : 'bg-[#181818] border-blue-500/50'}`}>
+            <div className="flex items-center gap-1 border border-indigo-500/60 bg-white/[0.04] px-2 py-0.5 rounded-md">
               <input
                 type="text"
                 value={tempProjectName}
                 onChange={(e) => setTempProjectName(e.target.value)}
                 onBlur={handleSaveName}
-                onKeyDown={handleKeyDown}
-                className={`bg-transparent text-xs font-bold focus:outline-none w-16 sm:w-28 ${t.isLight ? 'text-gray-800' : 'text-white'}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveName();
+                  if (e.key === 'Escape') {
+                    setTempProjectName(settings.projectName);
+                    setIsEditingName(false);
+                  }
+                }}
+                className="bg-transparent text-xs font-medium focus:outline-none w-24 sm:w-36"
                 autoFocus
               />
-              <button onMouseDown={handleSaveName} className="text-emerald-400 hover:text-emerald-300">
-                <Check size={11} />
+              <button onMouseDown={handleSaveName} className="text-emerald-400 cursor-pointer">
+                <Check size={12} />
               </button>
             </div>
           ) : (
-            <div 
+            <button
+              type="button"
               onClick={() => {
                 if (isPreviewMode) return;
                 setTempProjectName(settings.projectName);
                 setIsEditingName(true);
               }}
-              className={`flex items-center gap-1 group px-1 sm:px-1.5 py-0.5 rounded-lg border border-transparent transition-all select-none shrink-0 ${
-                isPreviewMode ? 'cursor-not-allowed' : 'cursor-pointer'
-              } ${t.isLight ? 'hover:border-gray-200 hover:bg-gray-100/55' : 'hover:border-[#252525] hover:bg-[#1A1A1A]/40'}`}
-              title={isPreviewMode ? "Cannot edit project name during Live Preview" : "Click to edit project name"}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-md group transition-colors min-w-0 ${
+                isPreviewMode ? 'cursor-default' : 'cursor-pointer hover:bg-white/[0.05]'
+              }`}
+              title={isPreviewMode ? settings.projectName : 'Rename project'}
             >
-              <span className={`text-xs font-bold tracking-tight truncate max-w-[60px] xs:max-w-[100px] sm:max-w-[140px] ${t.isLight ? 'text-gray-700 group-hover:text-black' : 'text-[#BBB] group-hover:text-white'}`}>
+              <span className="text-xs font-semibold tracking-tight truncate max-w-[90px] sm:max-w-[160px]">
                 {settings.projectName}
               </span>
               {!isPreviewMode && (
-                <Edit2 size={9} className={`opacity-0 group-hover:opacity-100 transition-all shrink-0 ${t.isLight ? 'text-gray-400 group-hover:text-blue-500' : 'text-[#555] group-hover:text-blue-400'}`} />
+                <Edit2 size={10} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
               )}
-              
-              {hasUnsavedChanges ? (
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" title="Unsaved changes" />
-              ) : (
-                <span title="Saved"><Check size={9} className="text-emerald-500 stroke-[3] shrink-0" /></span>
-              )}
-            </div>
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  hasUnsavedChanges ? 'bg-amber-400' : 'bg-emerald-500'
+                }`}
+                title={hasUnsavedChanges ? 'Unsaved changes' : 'All changes saved'}
+              />
+            </button>
           )}
         </div>
 
-        {/* 2. Middle Section: Toolbar Tools (Smoothly Scrollable on all screen sizes) */}
-        <div className="relative flex-1 min-w-0 flex items-center mx-1 sm:mx-2 overflow-hidden">
-          <button
-            onClick={handleScrollLeft}
-            className="hidden sm:flex shrink-0 p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors mr-0.5 cursor-pointer z-10"
-            title="Scroll tools left"
-          >
-            <ChevronLeft size={14} />
-          </button>
-
-          <div 
-            ref={scrollTrackRef}
-            className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto overflow-y-hidden scrollbar-none touch-pan-x py-1 w-full"
-            style={{
-              WebkitOverflowScrolling: 'touch',
-              scrollbarWidth: 'none',
-              msOverflowStyle: 'none'
-            }}
-            onWheel={(e) => {
-              if (e.currentTarget && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
-          >
-            {/* In Casual Mode: Show clean friendly Snapping pill */}
-            {editorMode === 'casual' ? (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => useEditorStore.getState().toggleSurfaceSnap()}
-                  className={`px-2.5 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                    useEditorStore.getState().surfaceSnapEnabled
-                      ? 'bg-emerald-950/40 text-emerald-300 border-emerald-500/40 shadow-sm'
-                      : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
-                  }`}
-                  title="Toggle automatic surface snapping to ground / plane"
-                >
-                  <span className="text-xs">🧲</span>
-                  <span className="text-[11px] whitespace-nowrap">
-                    {useEditorStore.getState().surfaceSnapEnabled ? 'Surface Snap: ON' : 'Surface Snap: OFF'}
-                  </span>
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Asset Browser Trigger */}
-                <button 
-                  onClick={() => useEditorStore.getState().openAssetBrowser('models')}
-                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight 
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' 
-                      : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
-                  }`}
-                  title="Open 3D Asset Browser & Models Library"
-                >
-                  <FolderOpen size={13} />
-                  <span className="text-[11px] whitespace-nowrap">Assets</span>
-                </button>
-
-                {/* Snap to Grid & Advertising Alignment Tool */}
-                <SnapToGridMenu />
-
-                {/* Alignment & Distribution Tool */}
-                <AlignmentMenu />
-
-                {/* UI Optimizer & Resolution Trigger */}
-                <button
-                  onClick={() => setIsUIOptimizerOpen(true)}
-                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight
-                      ? 'bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border-cyan-200'
-                      : 'bg-cyan-950/30 hover:bg-cyan-950/50 text-cyan-400 border-cyan-500/30'
-                  }`}
-                  title="UI Optimizer & Device Viewport Resolution Manager"
-                >
-                  <Gauge size={13} className="text-cyan-400 animate-pulse" />
-                  <span className="text-[11px] whitespace-nowrap">Optimizer</span>
-                </button>
-
-                {/* Quick Mobile 3D Mesh Optimizer */}
-                <button
-                  onClick={() => optimizeAllSceneMeshesForMobile()}
-                  className={`px-2 py-1 rounded-lg border transition-all duration-100 flex items-center gap-1.5 cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                      : 'bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-400 border-emerald-500/30'
-                  }`}
-                  title="Optimize all 3D asset meshes for mobile (Alt+M)"
-                  aria-label="Optimize all 3D asset meshes for mobile"
-                >
-                  <Smartphone size={13} className="text-emerald-400" />
-                  <span className="text-[11px] whitespace-nowrap">Mobile 3D</span>
-                </button>
-
-                {/* Keyboard Shortcuts Modal Trigger */}
-                <button
-                  onClick={() => setIsShortcutsModalOpen(true)}
-                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight
-                      ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-                      : 'bg-blue-950/30 hover:bg-blue-950/50 text-blue-400 border-blue-500/30'
-                  }`}
-                  title="Keyboard Shortcuts (?)"
-                  aria-label="View Keyboard Shortcuts"
-                >
-                  <Keyboard size={14} />
-                </button>
-
-                {/* Getting Started Guide / Onboarding Trigger */}
-                <button
-                  onClick={() => setIsOnboardingModalOpen(true)}
-                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight
-                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
-                      : 'bg-amber-950/30 hover:bg-amber-950/50 text-amber-400 border-amber-500/30'
-                  }`}
-                  title="WebAR Creator Getting Started Guide & Onboarding"
-                  aria-label="View Getting Started Guide"
-                >
-                  <BookOpen size={14} />
-                </button>
-
-                {/* Tracking Mode Studio */}
-                <button 
-                  onClick={() => setShowTrackingMode(true)}
-                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight 
-                      ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200' 
-                      : 'bg-purple-950/20 hover:bg-purple-950/40 text-purple-400 border-purple-500/20'
-                  }`}
-                  title="AR Tracking Target & Marker Setup"
-                >
-                  <QrCode size={14} />
-                </button>
-
-                {/* Version History */}
-                <button 
-                  onClick={() => setShowVersions(true)}
-                  className={`p-1.5 rounded-lg border transition-all duration-100 flex items-center justify-center cursor-pointer text-xs font-bold shrink-0 ${
-                    t.isLight 
-                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' 
-                      : 'bg-amber-950/20 hover:bg-amber-950/40 text-amber-400 border-amber-500/20'
-                  }`}
-                  title="Project Version History & Snapshots"
-                >
-                  <History size={14} />
-                </button>
-              </>
-            )}
-
-            {/* Global Theme Toggle */}
-            <button 
-              onClick={() => toggleEditorTheme()}
-              className={`p-1.5 border rounded-lg transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
-                t.isLight 
-                  ? 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-600' 
-                  : 'bg-[#1A1A1A] hover:bg-[#252525] border-[#333] text-[#BBB]'
-              }`}
-              title={editorTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-            >
-              {editorTheme === 'dark' ? <Sun size={14} className="text-yellow-400" /> : <Moon size={14} className="text-indigo-500" />}
-            </button>
-
-            {/* Full Screen Mode Toggle */}
-            <button 
-              onClick={toggleFullscreen}
-              className={`p-1.5 border rounded-lg transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
-                t.isLight 
-                  ? 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-600' 
-                  : 'bg-[#1A1A1A] hover:bg-[#252525] border-[#333] text-[#BBB]'
-              }`}
-              title={isFullscreen ? 'Exit Full Screen Mode' : 'Enable Full Screen Mode'}
-            >
-              {isFullscreen ? <Minimize size={14} className="text-blue-400" /> : <Maximize size={14} className="text-blue-400" />}
-            </button>
-
-            {/* Project Settings Modal */}
-            <button 
-              onClick={() => setShowSettings(true)}
-              className={`p-1.5 border rounded-lg transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
-                t.isLight 
-                  ? 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-600' 
-                  : 'bg-[#1A1A1A] hover:bg-[#252525] border-[#333] text-[#BBB]'
-              }`}
-              title="Project Environment & Export Settings"
-            >
-              <Settings size={14} />
-            </button>
-
-            {/* Admin Dashboard (if authorized) */}
-            {user?.role === 'admin' && (
-              <button 
-                onClick={() => navigate('/admin')}
-                className={`p-1.5 border rounded-lg transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
-                  t.isLight ? 'bg-purple-50 hover:bg-purple-100 border-purple-200 text-purple-600' : 'bg-purple-500/10 hover:bg-purple-500/20 border-purple-500/20 text-purple-400'
-                }`}
-                title="Admin Dashboard"
+        {/* CENTER: Focused Studio Tools (Single Clean Row, Zero Scroll Arrows) */}
+        <div className="hidden lg:flex items-center gap-1 shrink-0">
+          {!isPreviewMode && (
+            <>
+              <button
+                onClick={() => useEditorStore.getState().openAssetBrowser('models')}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
+                title="Open 3D & Face Asset Library"
               >
-                <ShieldAlert size={14} />
+                <Layers size={13} className="text-indigo-400" />
+                <span>Assets</span>
               </button>
-            )}
 
-            {/* Logout button */}
-            <button 
-              onClick={logout}
-              className={`p-1.5 border rounded-lg transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
-                t.isLight ? 'bg-red-50 hover:bg-red-100 border-red-200 text-red-600' : 'bg-red-500/10 hover:bg-red-500/20 border-red-500/20 text-red-400'
-              }`}
-              title="Sign Out"
-            >
-              <LogOut size={14} />
-            </button>
-          </div>
+              <button
+                onClick={() => setShowTrackingMode(true)}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
+                title="View locked tracking type or create a new scene with another tracking mode"
+              >
+                <Lock size={11} className="text-indigo-400" />
+                <span>{trackingLabel} AR</span>
+              </button>
 
-          <button
-            onClick={handleScrollRight}
-            className="hidden sm:flex shrink-0 p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors ml-0.5 cursor-pointer z-10"
-            title="Scroll tools right"
-          >
-            <ChevronRight size={14} />
-          </button>
+              <div className={`h-4 w-px mx-1 ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
+
+              <SnapToGridMenu />
+              <AlignmentMenu />
+
+              <button
+                onClick={() => setIsUIOptimizerOpen(true)}
+                className={`px-2 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
+                title="UI Optimizer & Viewport Presets"
+              >
+                <Gauge size={13} className="text-zinc-400" />
+                <span>Optimize</span>
+              </button>
+
+              <button
+                onClick={() => setShowVersions(true)}
+                className={`p-1.5 rounded-md border transition-colors cursor-pointer ${subtleBtn}`}
+                title="Version History"
+              >
+                <History size={14} />
+              </button>
+            </>
+          )}
         </div>
 
-        {/* 3. Right Section: Pinned Critical Actions (Always Visible on ALL devices and orientations) */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0 z-10">
-          {/* Undo / Redo Cluster (Visible on larger screens) */}
-          <div className={`flex items-center p-0.5 rounded-lg border shrink-0 ${t.isLight ? 'bg-gray-100 border-gray-200' : 'bg-[#18181A] border-[#2A2A2E]'}`}>
-            <button 
-              onClick={() => undo()} 
+        {/* RIGHT: Undo/Redo, Single Editor/Preview Switch, Save, Unified Publish & AR */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Undo / Redo */}
+          <div className="hidden sm:flex items-center gap-0.5 mr-0.5">
+            <button
+              onClick={() => undo()}
               disabled={past.length === 0 || isPreviewMode}
-              className={`p-1 sm:p-1.5 disabled:opacity-25 disabled:cursor-not-allowed rounded transition-all cursor-pointer ${
-                t.isLight ? 'text-gray-600 hover:text-black hover:bg-white' : 'text-gray-300 hover:text-white hover:bg-[#252528]'
-              }`} 
-              title={isPreviewMode ? "Undo disabled during Live Preview" : "Undo (Ctrl+Z)"}
+              className={`p-1.5 rounded-md disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer ${subtleBtn}`}
+              title="Undo (Ctrl+Z)"
             >
               <Undo2 size={14} />
             </button>
-            <button 
-              onClick={() => redo()} 
+            <button
+              onClick={() => redo()}
               disabled={future.length === 0 || isPreviewMode}
-              className={`p-1 sm:p-1.5 disabled:opacity-25 disabled:cursor-not-allowed rounded transition-all cursor-pointer ${
-                t.isLight ? 'text-gray-600 hover:text-black hover:bg-white' : 'text-gray-300 hover:text-white hover:bg-[#252528]'
-              }`} 
-              title={isPreviewMode ? "Redo disabled during Live Preview" : "Redo (Ctrl+Y)"}
+              className={`p-1.5 rounded-md disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer ${subtleBtn}`}
+              title="Redo (Ctrl+Y)"
             >
               <Redo2 size={14} />
             </button>
           </div>
 
-          {/* Mode Switch: Casual (Game) vs Normal (Pro) */}
-          {!isPreviewMode && (
-            <div className={`p-0.5 rounded-lg flex items-center gap-0.5 border shadow-inner shrink-0 ${
-              t.isLight ? 'bg-amber-50/80 border-amber-200' : 'bg-[#141418] border-[#292934]'
-            }`}>
-              <button
-                onClick={() => setEditorMode('casual')}
-                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                  editorMode === 'casual'
-                    ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow font-extrabold"
-                    : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
-                }`}
-                title="Casual Mode: Simple game-like drag & drop editor with surface snapping and clean playful gizmos"
-              >
-                <Gamepad2 size={12} />
-                <span className="text-[11px] inline">Casual</span>
-              </button>
-              <button
-                onClick={() => setEditorMode('normal')}
-                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                  editorMode === 'normal'
-                    ? "bg-blue-600 text-white shadow font-extrabold"
-                    : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
-                }`}
-                title="Normal Mode: Full standard 3D workspace with hierarchy and inspector"
-              >
-                <Sliders size={12} />
-                <span className="text-[11px] inline">Normal</span>
-              </button>
-            </div>
-          )}
-
-          {/* Design / Preview Mode Switch (Permanently visible on ALL devices!) */}
-          <div className={`p-0.5 rounded-lg flex items-center gap-0.5 border shadow-inner shrink-0 ${
-            t.isLight ? 'bg-gray-100 border-gray-200' : 'bg-[#101012] border-[#242428]'
-          }`}>
+          {/* Single Editor / Preview Switch */}
+          <div
+            className={`p-0.5 rounded-lg flex items-center border ${
+              t.isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-zinc-900 border-white/10'
+            }`}
+          >
             <button
+              id="toolbar-mode-editor-btn"
               onClick={() => setPreviewMode(false)}
-              className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                !isPreviewMode 
-                  ? "bg-blue-600 text-white shadow font-extrabold" 
-                  : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                !isPreviewMode
+                  ? 'bg-indigo-600 text-white'
+                  : t.isLight
+                  ? 'text-zinc-600 hover:text-zinc-900'
+                  : 'text-zinc-400 hover:text-white'
               }`}
-              title="Switch to 3D Editor Mode"
             >
               <Edit3 size={12} />
-              <span className="text-[11px] inline">Editor</span>
+              <span>Edit</span>
             </button>
             <button
-              onClick={() => {
-                setPreviewMode(true);
-                window.dispatchEvent(new CustomEvent('ar-request-camera-preview'));
-              }}
-              className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                isPreviewMode 
-                  ? "bg-emerald-600 text-white shadow font-extrabold" 
-                  : t.isLight ? "text-gray-500 hover:text-gray-900" : "text-gray-400 hover:text-gray-200"
+              id="toolbar-mode-preview-btn"
+              onClick={() => setPreviewMode(true)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                isPreviewMode
+                  ? 'bg-emerald-600 text-white'
+                  : t.isLight
+                  ? 'text-zinc-600 hover:text-zinc-900'
+                  : 'text-zinc-400 hover:text-white'
               }`}
-              title="Switch to Interactive AR Live Preview"
             >
               <Camera size={12} />
-              <span className="text-[11px] inline">Preview</span>
+              <span>Preview</span>
             </button>
           </div>
 
-          {/* Mobile AR Test & Dynamic QR Code Trigger */}
-          <button 
-            onClick={() => openQRCodeModal()}
-            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-extrabold transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0 shadow-sm ${
-              t.isLight 
-                ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200 shadow-purple-500/10' 
-                : 'bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border-purple-500/30 shadow-purple-500/15'
-            }`}
-            title="Scan Dynamic QR Code for Instant Mobile WebAR Testing"
-          >
-            <QrCode size={13} className="text-purple-400" />
-            <span className="text-[11px] whitespace-nowrap hidden sm:inline">Mobile AR</span>
-          </button>
-
-          {/* Manual Save Button */}
-          <button 
+          {/* Save */}
+          <button
             onClick={() => {
               if (hasUnsavedChanges) {
                 saveCurrentProject();
-                addToast('Project saved to storage');
+                addToast('Project saved');
               }
             }}
             disabled={!hasUnsavedChanges}
-            className={`flex p-1.5 rounded-lg transition-all duration-150 cursor-pointer shrink-0 ${
-              hasUnsavedChanges 
-                ? "bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white shadow-md active:scale-95" 
-                : t.isLight ? "bg-gray-100 text-gray-300 border border-gray-200 cursor-not-allowed" : "bg-[#18181A] text-gray-600 border border-[#2A2A2E] cursor-not-allowed"
+            className={`p-1.5 rounded-md border transition-colors shrink-0 ${
+              hasUnsavedChanges
+                ? 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-amber-300 cursor-pointer'
+                : 'border-transparent text-zinc-600 cursor-not-allowed'
             }`}
-            title={hasUnsavedChanges ? "Save manual snapshot to storage" : "All changes saved"}
+            title={hasUnsavedChanges ? 'Save changes' : 'All changes saved'}
           >
-            {hasUnsavedChanges ? (
-              <Save size={14} className="animate-bounce" style={{ animationDuration: '2s' }} />
-            ) : (
-              <Check size={14} className="text-emerald-500 stroke-[3]" />
-            )}
+            {hasUnsavedChanges ? <Save size={14} /> : <Check size={14} className="text-emerald-500" />}
           </button>
 
-          {/* Test in AR Button (Instant lightweight preview) */}
-          <button 
-            onClick={() => setShowTestInAR(true)}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-neutral-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-950/20 rounded-lg text-xs font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
-            title="Generate instant lightweight preview QR code for phone AR testing"
-          >
-            <Smartphone size={13} className="text-emerald-400" />
-            <span className="text-[11px] whitespace-nowrap">Test in AR</span>
-          </button>
-
-          {/* Publish Button (ALWAYS Accessible, pinned with high-visibility styling) */}
-          <button 
+          {/* Unified Publish & AR Studio CTA */}
+          <button
             onClick={() => setShowPublish(true)}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-lg text-xs font-extrabold shadow-md shadow-blue-500/25 transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0 border border-blue-400/40"
-            title="Publish AR experience to the web"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+            title="Publish live link, test on phone via QR, or export 3D bundles"
           >
-            <Globe size={13} className="text-blue-200" />
-            <span className="text-[11px] whitespace-nowrap">Publish</span>
+            <Globe size={13} />
+            <span className="hidden sm:inline">Publish & AR</span>
+            <span className="sm:hidden">Publish</span>
           </button>
+
+          {/* Compact Overflow Menu for Secondary Tools */}
+          <div className="relative" ref={moreMenuRef}>
+            <button
+              onClick={() => setShowMoreMenu((v) => !v)}
+              className={`p-1.5 rounded-md border transition-colors cursor-pointer ${subtleBtn}`}
+              title="More workspace tools"
+              aria-label="More workspace tools"
+            >
+              <MoreHorizontal size={15} />
+            </button>
+            {showMoreMenu && (
+              <div
+                className={`absolute right-0 top-full mt-1.5 w-52 rounded-xl border p-1.5 shadow-2xl z-50 text-[11px] space-y-0.5 ${
+                  t.isLight
+                    ? 'bg-white border-zinc-200 text-zinc-800'
+                    : 'bg-[#141418] border-white/12 text-zinc-200'
+                }`}
+              >
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowTrackingMode(true);
+                  }}
+                  className="w-full flex lg:hidden items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  <Lock size={13} />
+                  <span>Scene Tracking ({trackingLabel} AR)</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    optimizeAllSceneMeshesForMobile();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  <Smartphone size={13} />
+                  <span>Optimize Meshes for Mobile</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setIsShortcutsModalOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  <Keyboard size={13} />
+                  <span>Keyboard Shortcuts</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setIsOnboardingModalOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  <BookOpen size={13} />
+                  <span>Getting Started Guide</span>
+                </button>
+                <div className="h-px bg-white/10 my-1" />
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    toggleEditorTheme();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  {editorTheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+                  <span>{editorTheme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    toggleFullscreen();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  {isFullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
+                  <span>{isFullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowSettings(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                >
+                  <Settings size={13} />
+                  <span>Project Settings</span>
+                </button>
+                {user?.role === 'admin' && (
+                  <button
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      navigate('/admin');
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-purple-500/15 text-purple-300 cursor-pointer text-left"
+                  >
+                    <ShieldAlert size={13} />
+                    <span>Admin Dashboard</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    logout();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-red-500/15 text-red-400 cursor-pointer text-left"
+                >
+                  <LogOut size={13} />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Modals and Overlays */}
+      {/* Modals & Unified Studio */}
       {showPublish && <PublishModal onClose={() => setShowPublish(false)} />}
       {showTestInAR && <TestInARModal onClose={() => setShowTestInAR(false)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
@@ -606,8 +468,8 @@ export function Toolbar() {
       {showTrackingMode && <TrackingModeModal onClose={() => setShowTrackingMode(false)} />}
       {isUIOptimizerOpen && <UIOptimizerModal onClose={() => setIsUIOptimizerOpen(false)} />}
       <VersionHistoryModal isOpen={showVersions} onClose={() => setShowVersions(false)} />
-      <ProjectQRCodeModal 
-        isOpen={isQRCodeModalOpen} 
+      <ProjectQRCodeModal
+        isOpen={isQRCodeModalOpen}
         onClose={closeQRCodeModal}
         projectId={qrCodeModalProject?.id}
         projectName={qrCodeModalProject?.name}
@@ -619,4 +481,3 @@ export function Toolbar() {
     </>
   );
 }
-

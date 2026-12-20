@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Plus, Play, Square, Star, Sparkles, Check, Info, ArrowUpRight } from 'lucide-react';
+import { Plus, Play, Square, Star, Check, ArrowUpRight, Crosshair } from 'lucide-react';
+import { ModelThumbnailPreview } from './ModelThumbnailPreview';
 
 interface AssetCardProps {
   id: string;
@@ -9,6 +10,7 @@ interface AssetCardProps {
   badge?: string;
   badgeColor?: string;
   thumbnail?: React.ReactNode | string;
+  modelUrl?: string;
   description?: string;
   metaText?: string;
   previewUrl?: string;
@@ -32,11 +34,14 @@ export function AssetCard({
   badge,
   badgeColor = 'bg-blue-500/20 text-blue-300 border-blue-400/30',
   thumbnail,
+  modelUrl,
   description,
   metaText,
   isPlaying = false,
   onPlayToggle,
   onSelect,
+  onSecondaryAction,
+  secondaryActionLabel = 'Place',
   isFavorite = false,
   onToggleFavorite,
   isDraggable = true,
@@ -53,6 +58,10 @@ export function AssetCard({
     setTimeout(() => setJustAdded(false), 1200);
   };
 
+  const isThumbnailUrlString =
+    typeof thumbnail === 'string' &&
+    (thumbnail.startsWith('http') || thumbnail.startsWith('data:') || thumbnail.startsWith('/'));
+
   return (
     <div
       id={`asset-card-${id}`}
@@ -66,29 +75,18 @@ export function AssetCard({
       {/* Visual Thumbnail Area */}
       <div className="relative w-full aspect-square bg-gradient-to-b from-white/[0.04] to-black/30 flex items-center justify-center p-3 overflow-hidden">
         {/* Render Thumbnail */}
-        {typeof thumbnail === 'string' ? (
-          thumbnail.startsWith('http') || thumbnail.startsWith('data:') || thumbnail.startsWith('/') ? (
-            <img
-              src={thumbnail}
-              alt={name}
-              className="w-full h-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-105"
-              loading="lazy"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                const parent = e.currentTarget.parentElement;
-                if (parent && !parent.querySelector('.asset-fallback-text')) {
-                  const fallback = document.createElement('span');
-                  fallback.className = 'asset-fallback-text text-3xl font-bold text-white/80';
-                  fallback.innerText = name.charAt(0);
-                  parent.appendChild(fallback);
-                }
-              }}
-            />
-          ) : (
-            <span className="text-4xl transition-transform duration-300 group-hover:scale-110">
-              {thumbnail}
-            </span>
-          )
+        {isThumbnailUrlString || (modelUrl && (typeof thumbnail !== 'object' || thumbnail === null)) ? (
+          <ModelThumbnailPreview
+            thumbnailUrl={typeof thumbnail === 'string' && isThumbnailUrlString ? thumbnail : undefined}
+            modelUrl={modelUrl}
+            alt={name}
+            className="w-full h-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-105"
+            fallbackIcon={typeof thumbnail === 'string' && !isThumbnailUrlString && thumbnail ? thumbnail : undefined}
+          />
+        ) : typeof thumbnail === 'string' ? (
+          <span className="text-4xl transition-transform duration-300 group-hover:scale-110">
+            {thumbnail}
+          </span>
         ) : (
           <div className="w-full h-full flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
             {thumbnail}
@@ -98,7 +96,7 @@ export function AssetCard({
         {/* Top-Left Type Badge */}
         {badge && (
           <div className="absolute top-2.5 left-2.5 z-10">
-            <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-full border backdrop-blur-md shadow-sm ${badgeColor}`}>
+            <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md border backdrop-blur-md shadow-sm ${badgeColor}`}>
               {badge}
             </span>
           </div>
@@ -106,6 +104,19 @@ export function AssetCard({
 
         {/* Top-Right Favorite / Action Buttons */}
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+          {onSecondaryAction && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onSecondaryAction();
+              }}
+              className="px-2 py-1 rounded-lg backdrop-blur-md border border-cyan-400/40 bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              title={`${secondaryActionLabel} via viewport reticle`}
+            >
+              <Crosshair size={11} />
+              <span>{secondaryActionLabel}</span>
+            </button>
+          )}
           {onToggleFavorite && (
             <button
               onClick={(e) => {
@@ -146,7 +157,7 @@ export function AssetCard({
             }}
             className={`absolute bottom-2.5 right-2.5 z-10 p-2 rounded-xl backdrop-blur-md border flex items-center gap-1.5 transition-all shadow-lg ${
               isPlaying
-                ? 'bg-pink-600 text-white border-pink-400 shadow-pink-500/40 animate-pulse'
+                ? 'bg-pink-600 text-white border-pink-400 shadow-pink-500/40'
                 : 'bg-black/70 hover:bg-pink-600/80 text-pink-300 hover:text-white border-pink-500/30'
             }`}
             title={isPlaying ? 'Stop audio preview' : 'Play audio preview'}
@@ -154,9 +165,9 @@ export function AssetCard({
             {isPlaying ? <Square size={13} className="fill-white" /> : <Play size={13} className="fill-pink-300 group-hover:fill-white" />}
             {isPlaying && (
               <div className="flex items-end gap-0.5 h-3">
-                <span className="w-0.5 h-full bg-white animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-0.5 h-2/3 bg-white animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-0.5 h-full bg-white animate-bounce" style={{ animationDelay: '300ms' }} />
+                <span className="w-0.5 h-full bg-white" />
+                <span className="w-0.5 h-2/3 bg-white" />
+                <span className="w-0.5 h-full bg-white" />
               </div>
             )}
           </button>

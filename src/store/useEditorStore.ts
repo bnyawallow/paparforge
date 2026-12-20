@@ -2,14 +2,93 @@ import { useAuthStore } from './useAuthStore';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 import * as THREE from 'three';
-import { EditorState, SceneObject, HistorySnapshot, ProjectVersion, StateData, TemplateType, Asset, GlobalLoadingState } from '../types';
+import { EditorState, SceneObject, HistorySnapshot, ProjectVersion, StateData, TemplateType, Asset, GlobalLoadingState, FaceAnchorId, Vector3Data } from '../types';
 import { DEFAULT_ART_POSTER_TEXTURE } from '../lib/arTargetTexture';
 import { DirtyNodeTracker } from '../lib/dirtyNodeTracker';
+import { computeProportionalFaceScale, getFaceLandmark, STUDIO_HEAD_WIDTH_METERS } from '../lib/face/faceLandmarks';
+import { buildObjectFromPendingPlacement } from '../lib/placement/objectFactory';
 
 const getStorageKey = (key: string) => {
   const user = useAuthStore.getState().user;
   return user ? `${user.id}_${key}` : key;
 };
+
+type LogLevel = 'info' | 'success' | 'warning' | 'error';
+
+const UNIFORM_SCALE_LOCK_STORAGE_KEY = 'papar_uniform_scale_lock';
+const MAX_MESSAGE_LOG_ENTRIES = 100;
+
+function readInitialUniformScaleLock(): boolean {
+  try {
+    const raw = localStorage.getItem(UNIFORM_SCALE_LOCK_STORAGE_KEY);
+    if (raw === 'false' || raw === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function inferToastLevel(message: string): LogLevel {
+  const lower = message.toLowerCase();
+  if (
+    lower.includes('error') ||
+    lower.includes('failed') ||
+    lower.includes("couldn't") ||
+    lower.includes('cannot ') ||
+    lower.includes('invalid')
+  ) {
+    return 'error';
+  }
+  if (
+    lower.includes('warning') ||
+    lower.includes('warn') ||
+    lower.includes('missing') ||
+    lower.includes('no ') ||
+    lower.includes('empty') ||
+    lower.includes('unable') ||
+    lower.includes('blocked') ||
+    lower.includes('denied')
+  ) {
+    return 'warning';
+  }
+  if (
+    lower.includes('saved') ||
+    lower.includes('placed') ||
+    lower.includes('added') ||
+    lower.includes('loaded') ||
+    lower.includes('reset') ||
+    lower.includes('fitted') ||
+    lower.includes('aligned') ||
+    lower.includes('duplicated') ||
+    lower.includes('applied') ||
+    lower.includes('replaced') ||
+    lower.includes('copied') ||
+    lower.includes('pasted') ||
+    lower.includes('centered') ||
+    lower.includes('ungrouped')
+  ) {
+    return 'success';
+  }
+  return 'info';
+}
+
+function appendMessageLog(
+  current: { id: string; message: string; level: LogLevel; timestamp: number; source?: string; count: number }[],
+  entry: { id: string; message: string; level: LogLevel; timestamp: number; source?: string }
+) {
+  const last = current[current.length - 1];
+  if (last && last.message === entry.message && last.level === entry.level) {
+    const next = [...current];
+    next[next.length - 1] = {
+      ...last,
+      timestamp: entry.timestamp,
+      count: last.count + 1,
+    };
+    return next;
+  }
+  const next = [...current, { ...entry, count: 1 }];
+  return next.length > MAX_MESSAGE_LOG_ENTRIES ? next.slice(next.length - MAX_MESSAGE_LOG_ENTRIES) : next;
+}
 
 const loadVersionsForProject = (projectId: string): ProjectVersion[] => {
   try {
@@ -996,7 +1075,12 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
     };
 
   } else if (templateType === 'face_filter_mask') {
-    // 9. AR Face Filter & Sci-Fi Mask Experience
+    // 9. AR Face Filter & Studio Bust Experience
+    objects[imageTargetId].name = 'Face Target';
+    objects[imageTargetId].properties = {
+      targetType: 'face',
+      physicalWidth: STUDIO_HEAD_WIDTH_METERS,
+    };
     const fMaskGroupId = uuidv4();
     const maskModelId = uuidv4();
     const textTitleId = uuidv4();
@@ -1018,16 +1102,17 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
 
     objects[maskModelId] = {
       id: maskModelId,
-      name: 'Sci-Fi Visor Face Mask',
+      name: 'Cyberpunk Cyan HUD Visor',
       type: 'model',
-      position: [0, 0, 0],
+      position: [0, -0.02, 0.01],
       rotation: [90, 0, 0],
-      scale: [0.65, 0.65, 0.65],
+      scale: [0.11, 0.11, 0.11],
       visible: true,
       children: [],
       parentId: fMaskGroupId,
       properties: {
         url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/main/2.0/DamagedHelmet/glTF-Binary/DamagedHelmet.glb',
+        faceAnchor: 'head',
         animationPlaying: false,
         autoplayAnimation: false,
         animationSpeed: 1.0,
@@ -1040,7 +1125,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
           trigger: 'onTap',
           actions: [
             { id: uuidv4(), type: 'playModelAnimation', targetId: maskModelId, animationClipName: 'HUDPulse' },
-            { id: uuidv4(), type: 'toast', toastMessage: '⚡ Cyber Visor Pulse Engaged!' }
+            { id: uuidv4(), type: 'toast', toastMessage: 'Cyber Visor Pulse Engaged' }
           ]
         }
       ]
@@ -1050,26 +1135,26 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       id: textTitleId,
       name: 'Filter Title',
       type: 'text',
-      position: [0, 0.65, 0],
-      rotation: [0, 0, 0],
-      scale: [0.45, 0.45, 0.45],
+      position: [0, -0.08, 0.14],
+      rotation: [90, 0, 0],
+      scale: [0.06, 0.06, 0.06],
       visible: true,
       children: [],
       parentId: fMaskGroupId,
-      properties: { text: 'CYBER-VISOR AR FILTER', color: '#00F3FF', billboard: true }
+      properties: { text: 'CYBER-VISOR AR FILTER', color: '#00F3FF', billboard: true, faceAnchor: 'forehead' }
     };
 
     objects[btnSnapshotId] = {
       id: btnSnapshotId,
       name: 'Take AR Snapshot CTA',
       type: 'button',
-      position: [0, -0.4, 0.2],
-      rotation: [0, 0, 0],
-      scale: [0.55, 0.12, 0.03],
+      position: [0, -0.09, -0.15],
+      rotation: [90, 0, 0],
+      scale: [0.14, 0.035, 0.015],
       visible: true,
       children: [],
       parentId: fMaskGroupId,
-      properties: { text: '📸 CAPTURE AR PHOTO', color: '#10B981', textColor: '#FFFFFF', url: 'https://example.com' }
+      properties: { text: 'CAPTURE AR PHOTO', color: '#10B981', textColor: '#FFFFFF', url: 'https://example.com' }
     };
   } else if (templateType === 'surface_placement') {
     // 8. Surface Tracking / Environment Floor & Tabletop Placement
@@ -1881,22 +1966,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setTransformApplyMode: (mode) => set({ transformApplyMode: mode }),
   assets: initialAssets,
   copiedObjectData: null,
-  editorMode: (typeof localStorage !== 'undefined' ? (localStorage.getItem('ar_forge_editor_mode') as 'normal' | 'casual') : null) || 'casual',
-  setEditorMode: (mode: 'normal' | 'casual') => {
-    try {
-      localStorage.setItem('ar_forge_editor_mode', mode);
-    } catch (e) {}
-    if (mode === 'casual') {
-      // In casual mode, surface snapping is enabled by default as requested
-      set({ editorMode: mode, surfaceSnapEnabled: true });
-    } else {
-      set({ editorMode: mode });
-    }
-  },
-  toggleEditorMode: () => {
-    const next = get().editorMode === 'casual' ? 'normal' : 'casual';
-    get().setEditorMode(next);
-  },
   isPreviewMode: false,
   liveInteractionsInDesign: false,
   setLiveInteractionsInDesign: (enabled: boolean) => set({ liveInteractionsInDesign: enabled }),
@@ -2242,6 +2311,47 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   surfaceDimensionOverlayEnabled: false,
   setSurfaceDimensionOverlayEnabled: (enabled) => set({ surfaceDimensionOverlayEnabled: enabled }),
   toggleSurfaceDimensionOverlay: () => set((state) => ({ surfaceDimensionOverlayEnabled: !state.surfaceDimensionOverlayEnabled })),
+  pendingPlacementAsset: null,
+  setPendingPlacementAsset: (asset) => set({ pendingPlacementAsset: asset }),
+  placePendingAssetAt: (position, normal = [0, 0, 1]) => set((state) => {
+    const pending = state.pendingPlacementAsset;
+    if (!pending) return state;
+
+    const snapshot = createSnapshot(state);
+    let newPast = [...state.past, snapshot];
+    if (newPast.length > 50) newPast = newPast.slice(1);
+
+    const activeTracker =
+      (state.lastSelectedTargetId && state.objects[state.lastSelectedTargetId]?.type === 'imageTarget'
+        ? state.lastSelectedTargetId
+        : Object.values(state.objects).find((o) => o.type === 'imageTarget')?.id) || null;
+
+    const newObj = buildObjectFromPendingPlacement(pending, position, normal, activeTracker);
+    const newObjects = { ...state.objects, [newObj.id]: newObj };
+    const newRootObjects = [...state.rootObjects];
+
+    if (activeTracker && newObjects[activeTracker]) {
+      newObjects[activeTracker] = {
+        ...newObjects[activeTracker],
+        children: [...newObjects[activeTracker].children, newObj.id],
+      };
+    } else {
+      newRootObjects.push(newObj.id);
+    }
+
+    const toastId = `toast-${Date.now()}`;
+    return {
+      objects: newObjects,
+      rootObjects: newRootObjects,
+      selectedObjectId: newObj.id,
+      selectedObjectIds: [newObj.id],
+      pendingPlacementAsset: null,
+      past: newPast,
+      future: [],
+      hasUnsavedChanges: true,
+      toasts: [...state.toasts, { id: toastId, message: `Placed "${newObj.name}" at [${position[0].toFixed(2)}, ${position[1].toFixed(2)}, ${position[2].toFixed(2)}]` }],
+    };
+  }),
   faceMotionSimEnabled: false,
   setFaceMotionSimEnabled: (enabled) => set({ faceMotionSimEnabled: enabled }),
   toggleFaceMotionSim: () => set((state) => ({ faceMotionSimEnabled: !state.faceMotionSimEnabled })),
@@ -2260,6 +2370,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     isAssetBrowserOpen: true, 
     assetBrowserTab: tab || state.assetBrowserTab || 'templates' 
   })),
+  isTrackingModeModalOpen: false,
+  setIsTrackingModeModalOpen: (open) => set({ isTrackingModeModalOpen: open }),
+  isCommandPaletteOpen: false,
+  setIsCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
+  isolatedObjectIds: [],
+  toggleIsolateSelected: () => set((state) => {
+    if (state.isolatedObjectIds.length > 0) {
+      return { isolatedObjectIds: [] };
+    }
+    const targets = state.selectedObjectIds.length > 0
+      ? state.selectedObjectIds
+      : (state.selectedObjectId ? [state.selectedObjectId] : []);
+    if (targets.length === 0) return state;
+    // Include target objects, their ancestors (so parent transforms stay active), and descendants
+    const nextIds = new Set<string>();
+    const addDescendants = (id: string) => {
+      if (nextIds.has(id)) return;
+      nextIds.add(id);
+      const node = state.objects[id];
+      if (!node) return;
+      node.children?.forEach(addDescendants);
+    };
+    const addAncestors = (id: string) => {
+      let current = state.objects[id]?.parentId;
+      while (current) {
+        nextIds.add(current);
+        current = state.objects[current]?.parentId;
+      }
+    };
+    targets.forEach((id) => {
+      if (state.objects[id]) {
+        addDescendants(id);
+        addAncestors(id);
+      }
+    });
+    return { isolatedObjectIds: Array.from(nextIds) };
+  }),
+  clearIsolation: () => set({ isolatedObjectIds: [] }),
   replaceTargetObjectId: null,
   setReplaceTargetObjectId: (id) => set({ replaceTargetObjectId: id }),
   replaceObjectAsset: (targetObjectId, newAsset) => set((state) => {
@@ -2547,69 +2695,103 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
       }
     } else if (targetObj.type !== 'imageTarget') {
-      // For general 3D assets:
-      // Priority 1: child of selected object (if valid 3D container/parent)
-      // Priority 2: otherwise child of tracker
-      // Priority 3: otherwise root in world scene (null)
+      const activeTrackerObj =
+        (state.lastSelectedTargetId && newObjects[state.lastSelectedTargetId]?.type === 'imageTarget'
+          ? newObjects[state.lastSelectedTargetId]
+          : Object.values(newObjects).find((o) => o.type === 'imageTarget')) || null;
+
+      const isFaceExperience =
+        state.settings.trackingMode === 'face' ||
+        activeTrackerObj?.properties?.targetType === 'face' ||
+        Boolean(targetObj.properties?.faceAnchor);
+
       if (resolvedParentId === undefined) {
-        if (state.selectedObjectId && newObjects[state.selectedObjectId]) {
+        // In Face AR, or when the selected item is a leaf asset (not a group/container), attach directly to the active tracker
+        if (!isFaceExperience && state.selectedObjectId && newObjects[state.selectedObjectId]) {
           const selObj = newObjects[state.selectedObjectId];
-          if (selObj.type !== 'hudCanvas' && !['hudText', 'hudButton', 'hudImage', 'hudEmbed'].includes(selObj.type)) {
+          if (['group', 'empty', 'imageTarget'].includes(selObj.type)) {
             resolvedParentId = selObj.id;
           }
         }
+        if (!resolvedParentId && activeTrackerObj) {
+          resolvedParentId = activeTrackerObj.id;
+        }
         if (!resolvedParentId) {
-          const activeTracker = (state.lastSelectedTargetId && newObjects[state.lastSelectedTargetId]?.type === 'imageTarget')
-            ? state.lastSelectedTargetId
-            : Object.values(newObjects).find(o => o.type === 'imageTarget')?.id;
-          if (activeTracker) {
-            resolvedParentId = activeTracker;
-          } else {
-            resolvedParentId = null; // Root in world scene
-          }
+          resolvedParentId = null;
         }
       }
 
-      // Ensure new 3D object defaults to [0, 0, 0] so it snaps by bottom center to parent/scene origin
       if (!targetObj.position) {
         targetObj.position = [0, 0, 0];
       }
 
-      // Check if parent target is a Face Target
+      // Auto-create Face Target when adding a face sticker into a targetless scene
+      if (isFaceExperience && (!resolvedParentId || !newObjects[resolvedParentId])) {
+        const faceTargetId = uuidv4();
+        newObjects[faceTargetId] = {
+          id: faceTargetId,
+          name: 'Face Target',
+          type: 'imageTarget',
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          locked: true,
+          children: [],
+          parentId: null,
+          properties: {
+            targetType: 'face',
+            physicalWidth: STUDIO_HEAD_WIDTH_METERS,
+          },
+        };
+        newRootObjects.push(faceTargetId);
+        resolvedParentId = faceTargetId;
+      }
+
       if (resolvedParentId && newObjects[resolvedParentId]) {
         const parentTarget = newObjects[resolvedParentId];
-        const isFaceTarget = parentTarget.type === 'imageTarget' && 
-          (parentTarget.properties?.targetType === 'face' || (state.settings.trackingMode === 'face' && parentTarget.properties?.targetType !== 'image'));
-        const isSurfaceTarget = parentTarget.type === 'imageTarget' && 
-          (parentTarget.properties?.targetType === 'surface' || (state.settings.trackingMode === 'surface' && parentTarget.properties?.targetType !== 'image'));
+        const isFaceTarget =
+          parentTarget.type === 'imageTarget' &&
+          (parentTarget.properties?.targetType === 'face' ||
+            (state.settings.trackingMode === 'face' && parentTarget.properties?.targetType !== 'image'));
+        const isSurfaceOrWorldTarget =
+          parentTarget.type === 'imageTarget' &&
+          (parentTarget.properties?.targetType === 'surface' ||
+            parentTarget.properties?.targetType === 'world' ||
+            ((state.settings.trackingMode === 'surface' || state.settings.trackingMode === 'world') &&
+              parentTarget.properties?.targetType !== 'image'));
 
         if (isFaceTarget) {
-          const faceAnchorMap: Record<string, [number, number, number]> = {
-            head: [0, 0, 0],
-            forehead: [0, 0.05, 0.08],
-            nose: [0, 0.08, 0.0],
-            leftEye: [-0.035, 0.06, 0.03],
-            rightEye: [0.035, 0.06, 0.03],
-            mouth: [0, 0.07, -0.05],
-            chin: [0, 0.04, -0.09],
-            leftEar: [-0.085, 0.01, 0.0],
-            rightEar: [0.085, 0.01, 0.0]
-          };
-          const activeAnchor = state.settings.faceAnchor || 'head';
-          const offset = faceAnchorMap[activeAnchor] || faceAnchorMap.head;
-          
-          if (targetObj.position[0] === 0 && targetObj.position[1] === 0 && targetObj.position[2] === 0) {
-            targetObj.position = [...offset];
+          const requestedAnchor = (targetObj.properties?.faceAnchor || state.settings.faceAnchor || 'head') as FaceAnchorId;
+          const lm = getFaceLandmark(requestedAnchor);
+
+          const isAtOrigin =
+            targetObj.position[0] === 0 && targetObj.position[1] === 0 && targetObj.position[2] === 0;
+          if (isAtOrigin) {
+            targetObj.position = [...lm.position];
           }
-          if (!targetObj.rotation) targetObj.rotation = [0, 0, 0];
-        } else if (isSurfaceTarget) {
-          // App convention: All 3D assets are instantiated Z-up resting on the surface plane
+          if (!targetObj.rotation || (targetObj.rotation[0] === 0 && targetObj.rotation[1] === 0 && targetObj.rotation[2] === 0)) {
+            targetObj.rotation = targetObj.type === 'image' || targetObj.type === 'plane' ? [...lm.defaultRotation] : [0, 0, 0];
+          }
+          if (!targetObj.properties?.scaledProportionally && targetObj.scale?.[0] === 1 && targetObj.scale?.[1] === 1) {
+            targetObj.scale = computeProportionalFaceScale(
+              requestedAnchor,
+              targetObj.properties?.headWidthRatio,
+              1,
+              targetObj.type === 'image' || targetObj.type === 'plane'
+            );
+            targetObj.properties = {
+              ...targetObj.properties,
+              faceAnchor: requestedAnchor,
+              scaledProportionally: true,
+            };
+          }
+        } else if (isSurfaceOrWorldTarget) {
           if (!targetObj.rotation) targetObj.rotation = [0, 0, 0];
           if (targetObj.position[0] === 0 && targetObj.position[1] === 0 && targetObj.position[2] === 0) {
-            const zScale = (targetObj.scale && typeof targetObj.scale[2] === 'number') ? targetObj.scale[2] : 1.0;
-            // For volumetric geometries and models, offset Z by half-height so base rests flush on surface plane (Z >= 0)
+            const zScale = targetObj.scale && typeof targetObj.scale[2] === 'number' ? targetObj.scale[2] : 1.0;
             if (['box', 'cylinder', 'cone', 'sphere', 'pyramid', 'prism', 'model'].includes(targetObj.type)) {
-              targetObj.position = [0, 0, zScale / 2];
+              targetObj.position = [0, 0, targetObj.type === 'model' ? 0 : zScale / 2];
             } else {
               targetObj.position = [0, 0, 0.02];
             }
@@ -3517,10 +3699,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return result;
   },
 
-  updateSettings: (updates) => set((state) => ({
-    settings: { ...state.settings, ...updates },
-    hasUnsavedChanges: true
-  })),
+  updateSettings: (updates) => set((state) => {
+    const activeScene = state.scenes[state.activeSceneId];
+    const sceneTargetObj = Object.values(state.objects).find((o) => o && o.type === 'imageTarget');
+    const lockedTrackingMode = (
+      sceneTargetObj?.properties?.targetType ||
+      activeScene?.targetType ||
+      state.settings.trackingMode ||
+      'image'
+    ) as 'image' | 'face' | 'surface' | 'world';
+
+    // Permanently lock tracking mode per scene — ignore in-place trackingMode mutations.
+    const nextSettings = {
+      ...state.settings,
+      ...updates,
+      trackingMode: lockedTrackingMode,
+    };
+
+    return {
+      settings: nextSettings,
+      hasUnsavedChanges: true,
+    };
+  }),
 
   setTransformMode: (mode) => set({ transformMode: mode }),
   setTransformSpace: (space) => set({ transformSpace: space }),
@@ -4501,17 +4701,55 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   }),
   editingScriptObjectId: null,
   toasts: [],
+  messageLog: [],
+  unreadAlertCount: 0,
+  markAlertsRead: () => set({ unreadAlertCount: 0 }),
+  clearMessageLog: () => set({ messageLog: [], unreadAlertCount: 0 }),
+  uniformScaleLocked: readInitialUniformScaleLock(),
+  setUniformScaleLocked: (locked) => {
+    try {
+      localStorage.setItem(UNIFORM_SCALE_LOCK_STORAGE_KEY, locked ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors in private contexts
+    }
+    set({ uniformScaleLocked: locked });
+  },
+  toggleUniformScaleLocked: () =>
+    set((state) => {
+      const next = !state.uniformScaleLocked;
+      try {
+        localStorage.setItem(UNIFORM_SCALE_LOCK_STORAGE_KEY, next ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors in private contexts
+      }
+      return { uniformScaleLocked: next };
+    }),
+  selectionMetrics: null,
+  setSelectionMetrics: (metrics) => set({ selectionMetrics: metrics }),
   arVideoPlaying: null,
   activeTransitions: {},
   
   setEditingScriptObjectId: (id) => set({ editingScriptObjectId: id }),
-  addToast: (message) => set((state) => {
+  addToast: (message, level, source) => set((state) => {
     const id = Math.random().toString(36).substring(2, 9);
-    // Auto remove after 4 seconds
+    const resolvedLevel: LogLevel = level || inferToastLevel(message);
+    const timestamp = Date.now();
+    // Auto remove transient toast after 4 seconds (message remains in expandable history log)
     setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
     }, 4000);
-    return { toasts: [...state.toasts, { id, message }] };
+    const isAlert = resolvedLevel === 'warning' || resolvedLevel === 'error';
+    return {
+      toasts: [...state.toasts, { id, message, level: resolvedLevel, timestamp, source }],
+      messageLog: appendMessageLog(state.messageLog, {
+        id,
+        message,
+        level: resolvedLevel,
+        timestamp,
+        source,
+      }),
+      unreadAlertCount: isAlert ? state.unreadAlertCount + 1 : state.unreadAlertCount,
+    };
   }),
   removeToast: (id) => set((state) => ({
     toasts: state.toasts.filter((t) => t.id !== id)
@@ -5500,26 +5738,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   }),
 
-  snapSelectedToFaceAnchor: (targetAnchor?: string) => set((state) => {
-    const anchor = targetAnchor || state.settings?.faceAnchor || 'head';
-    const anchorPositions: Record<string, [number, number, number]> = {
-      head: [0, 0, 0],
-      forehead: [0, 0.05, 0.08],
-      nose: [0, 0.08, 0.0],
-      leftEye: [-0.035, 0.06, 0.03],
-      rightEye: [0.035, 0.06, 0.03],
-      mouth: [0, 0.07, -0.05],
-      chin: [0, 0.04, -0.09],
-      leftEar: [-0.085, 0.01, 0.0],
-      rightEar: [0.085, 0.01, 0.0]
-    };
+  snapSelectedToFaceAnchor: (targetAnchor?: FaceAnchorId | string) => set((state) => {
+    const anchor = (targetAnchor || state.settings?.faceAnchor || 'head') as FaceAnchorId;
+    const lm = getFaceLandmark(anchor);
 
-    const targetPos = anchorPositions[anchor] || anchorPositions.head;
-    const targetIds = state.selectedObjectIds.length > 0 
-      ? state.selectedObjectIds 
+    const targetIds = state.selectedObjectIds.length > 0
+      ? state.selectedObjectIds
       : (state.selectedObjectId ? [state.selectedObjectId] : []);
 
-    if (targetIds.length === 0) return state;
+    if (targetIds.length === 0) {
+      return {
+        settings: {
+          ...state.settings,
+          faceAnchor: lm.id,
+        },
+      };
+    }
 
     const snapshot = createSnapshot(state);
     let newPast = [...state.past, snapshot];
@@ -5528,13 +5762,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const updatedObjects = { ...state.objects };
     let modifiedCount = 0;
 
-    targetIds.forEach(id => {
+    targetIds.forEach((id) => {
       const obj = updatedObjects[id];
       if (!obj || obj.locked || obj.type === 'imageTarget' || obj.type === 'hudCanvas') return;
 
       updatedObjects[id] = {
         ...obj,
-        position: [targetPos[0], targetPos[1], targetPos[2]]
+        position: [...lm.position] as Vector3Data,
+        rotation: obj.type === 'image' || obj.type === 'plane' ? [...lm.defaultRotation] : obj.rotation,
+        properties: {
+          ...obj.properties,
+          faceAnchor: lm.id,
+        },
       };
       DirtyNodeTracker.markDirty(id, 'transform');
       modifiedCount++;
@@ -5546,12 +5785,57 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       objects: updatedObjects,
       settings: {
         ...state.settings,
-        faceAnchor: anchor as any
+        faceAnchor: lm.id,
       },
       past: newPast,
       future: [],
       hasUnsavedChanges: true,
-      toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Snapped ${modifiedCount} object(s) to face anchor: ${anchor.toUpperCase()}` }]
+      toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Snapped ${modifiedCount} object(s) to ${lm.label}` }],
+    };
+  }),
+
+  autoScaleSelectedToHead: (ratio?: number) => set((state) => {
+    const targetIds = state.selectedObjectIds.length > 0
+      ? state.selectedObjectIds
+      : (state.selectedObjectId ? [state.selectedObjectId] : []);
+    if (targetIds.length === 0) return state;
+
+    const snapshot = createSnapshot(state);
+    let newPast = [...state.past, snapshot];
+    if (newPast.length > 50) newPast = newPast.slice(1);
+
+    const updatedObjects = { ...state.objects };
+    let modifiedCount = 0;
+
+    targetIds.forEach((id) => {
+      const obj = updatedObjects[id];
+      if (!obj || obj.locked || obj.type === 'imageTarget' || obj.type === 'hudCanvas') return;
+      const anchor = (obj.properties?.faceAnchor || state.settings?.faceAnchor || 'head') as FaceAnchorId;
+      const nextRatio = ratio ?? obj.properties?.headWidthRatio;
+      const isPlane = obj.type === 'image' || obj.type === 'plane';
+      const newScale = computeProportionalFaceScale(anchor, nextRatio, 1, isPlane);
+
+      updatedObjects[id] = {
+        ...obj,
+        scale: newScale,
+        properties: {
+          ...obj.properties,
+          headWidthRatio: nextRatio ?? getFaceLandmark(anchor).defaultWidthRatio,
+          scaledProportionally: true,
+        },
+      };
+      DirtyNodeTracker.markDirty(id, 'transform');
+      modifiedCount++;
+    });
+
+    if (modifiedCount === 0) return state;
+
+    return {
+      objects: updatedObjects,
+      past: newPast,
+      future: [],
+      hasUnsavedChanges: true,
+      toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Auto-scaled ${modifiedCount} accessory item(s) to 17cm head` }],
     };
   }),
 
@@ -5934,3 +6218,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   }),
 }));
+
+// Mirror direct `toasts` array insertions into `messageLog` so every legacy call site
+// is preserved inside the bottom status bar's expandable history log.
+let _seenToastIds = new Set<string>();
+useEditorStore.subscribe((state, prevState) => {
+  if (state.toasts === prevState.toasts) return;
+  const newEntries = state.toasts.filter(
+    (t) => !_seenToastIds.has(t.id) && !state.messageLog.some((l) => l.id === t.id)
+  );
+  if (state.toasts.length > 0) {
+    state.toasts.forEach((t) => _seenToastIds.add(t.id));
+  }
+  if (newEntries.length === 0) return;
+
+  const capturedEntries = newEntries;
+  queueMicrotask(() => {
+    const latest = useEditorStore.getState();
+    let nextLog = latest.messageLog;
+    let extraAlerts = 0;
+    let changed = false;
+    for (const t of capturedEntries) {
+      if (nextLog.some((l) => l.id === t.id)) continue;
+      const level: LogLevel = t.level || inferToastLevel(t.message);
+      if (level === 'warning' || level === 'error') extraAlerts += 1;
+      nextLog = appendMessageLog(nextLog, {
+        id: t.id,
+        message: t.message,
+        level,
+        timestamp: t.timestamp || Date.now(),
+        source: t.source,
+      });
+      changed = true;
+    }
+    if (changed) {
+      useEditorStore.setState({
+        messageLog: nextLog,
+        unreadAlertCount: latest.unreadAlertCount + extraAlerts,
+      });
+    }
+  });
+});

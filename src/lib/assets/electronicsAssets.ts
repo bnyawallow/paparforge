@@ -486,7 +486,7 @@ export const ELECTRONICS_ASSETS: Real3DAsset[] = [
     'bg-violet-500/20 text-violet-300 border-violet-500/30',
     '🥽',
     `${BASE_KHRONOS_URL}/FlightHelmet/screenshot/screenshot.jpg`,
-    `${BASE_KHRONOS_URL}/FlightHelmet/screenshot/screenshot.jpg`,
+    `${BASE_KHRONOS_URL}/FlightHelmet/glTF-Binary/FlightHelmet.glb`,
     '#7c3aed',
     0.36,
     ['vr', 'ar', 'headset', 'spatial', 'metaverse', 'tech']

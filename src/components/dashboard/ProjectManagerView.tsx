@@ -18,6 +18,25 @@ import { TemplateVisualBadge } from '../templates/TemplateVisualBadge';
 import { OnboardingModal } from '../onboarding/OnboardingModal';
 import QRCode from 'qrcode';
 
+function LocalQRImage({ url, className = 'w-40 h-40 rounded-lg' }: { url: string; className?: string }) {
+  const [dataUrl, setDataUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    if (!url) {
+      setDataUrl('');
+      return;
+    }
+    QRCode.toDataURL(url, { width: 320, margin: 1, errorCorrectionLevel: 'H' })
+      .then((res) => { if (!cancelled) setDataUrl(res); })
+      .catch(() => { if (!cancelled) setDataUrl(''); });
+    return () => { cancelled = true; };
+  }, [url]);
+  if (!dataUrl) {
+    return <div className={`${className} bg-zinc-100 flex items-center justify-center text-[10px] text-zinc-500`}>Generating QR…</div>;
+  }
+  return <img src={dataUrl} alt="WebAR QR Code" className={className} />;
+}
+
 export function ProjectManagerView() {
   const t = useTheme();
   const {
@@ -1236,12 +1255,7 @@ export function ProjectManagerView() {
                       t.isLight ? 'bg-gray-50 border-gray-200' : 'bg-[#0E0E11] border-[#22222A]'
                     }`}>
                       <div className="p-3 bg-white rounded-2xl shadow-xl border border-white/10">
-                        <img 
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&color=000000&bgcolor=ffffff&data=${encodeURIComponent(pubInfo.publishedProjectUrl)}`}
-                          alt="WebAR QR Code"
-                          className="w-40 h-40 rounded-lg"
-                          referrerPolicy="no-referrer"
-                        />
+                        <LocalQRImage url={pubInfo.publishedProjectUrl} className="w-40 h-40 rounded-lg" />
                       </div>
 
                       <div>

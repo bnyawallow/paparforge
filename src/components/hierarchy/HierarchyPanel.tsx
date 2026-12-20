@@ -137,11 +137,13 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
   const handleAddTarget = (type: 'image' | 'face' | 'surface') => {
     if (isPreviewMode) return;
     const targetId = uuidv4();
-    const isFace = type === 'face';
-    const isSurface = type === 'surface';
+    const lockedType = (settings.trackingMode || 'image') as 'image' | 'face' | 'surface' | 'world';
+    const isFace = lockedType === 'face';
+    const isSurface = lockedType === 'surface';
+    const isWorld = lockedType === 'world';
     const newTarget: SceneObject = {
       id: targetId,
-      name: isFace ? 'Face Target' : (isSurface ? 'Surface Target' : 'AR Target'),
+      name: isFace ? 'Face Target' : isSurface ? 'Surface Target' : isWorld ? 'World Target' : 'AR Target',
       type: 'imageTarget',
       position: [0, 0, 0],
       rotation: [0, 0, 0],
@@ -151,9 +153,9 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
       children: [],
       parentId: null,
       properties: {
-        targetType: type,
-        physicalWidth: (isFace || isSurface) ? undefined : 0.1,
-        textureUrl: (isFace || isSurface) ? undefined : DEFAULT_ART_POSTER_TEXTURE,
+        targetType: lockedType,
+        physicalWidth: (isFace || isSurface || isWorld) ? undefined : 0.1,
+        textureUrl: (isFace || isSurface || isWorld) ? undefined : DEFAULT_ART_POSTER_TEXTURE,
         ...(isSurface ? {
           surfaceOrientation: 'horizontal',
           surfaceType: 'floor',
@@ -166,9 +168,8 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
       }
     };
     addObject(newTarget);
-    updateSettings({ trackingMode: type });
     selectObject(targetId);
-    useEditorStore.getState().addToast(`Added AR Target (${isFace ? 'Face' : (isSurface ? 'Surface' : 'Image')}) to scene`);
+    useEditorStore.getState().addToast(`Added ${newTarget.name} to scene`);
   };
   const { conflictedTargetIds, switchToMultiTargetMode } = useMarkerValidation();
   const [isSceneDropdownOpen, setIsSceneDropdownOpen] = useState(false);

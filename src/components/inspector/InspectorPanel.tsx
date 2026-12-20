@@ -12,6 +12,9 @@ import { MaterialColorPicker } from './MaterialColorPicker';
 import { MarkerManagerModal } from '../toolbar/MarkerManagerModal';
 import { PrintMediaPresetPicker } from '../ui/PrintMediaPresetPicker';
 import { useScrollMemory } from '../../lib/scrollMemory';
+import { FaceStickerInspectorSection } from './FaceStickerInspectorSection';
+import { FaceStudioInspectorSection } from './FaceStudioInspectorSection';
+import { FACE_LANDMARK_LIST } from '../../lib/face/faceLandmarks';
 
 function cubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
   let low = 0;
@@ -1744,7 +1747,10 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeFlyout]);
-  const [linkAxes, setLinkAxes] = useState(false);
+  const linkAxes = useEditorStore((s) => s.uniformScaleLocked);
+  const toggleUniformScaleLocked = useEditorStore((s) => s.toggleUniformScaleLocked);
+  const setLinkAxes = (next: boolean) => useEditorStore.getState().setUniformScaleLocked(next);
+  const selectionMetrics = useEditorStore((s) => s.selectionMetrics);
   const [showMarkerStudio, setShowMarkerStudio] = useState(false);
   const [previewingPresetId, setPreviewingPresetId] = useState<string | null>(null);
   const [originalTextProps, setOriginalTextProps] = useState<any | null>(null);
@@ -3436,135 +3442,58 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                 </div>
               </div>
 
-              {/* MindAR Spatial Tracking Mode Section */}
-              <div className="flex flex-col gap-3 border-t border-[#222] pt-4">
+              {/* Locked Spatial Tracking Mode Section */}
+              <div className="flex flex-col gap-2.5 border-t border-white/[0.06] pt-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <Target size={12} className="text-blue-400" />
-                    <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Spatial Tracking Mode</span>
+                    <Lock size={11} className="text-zinc-400" />
+                    <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Scene Tracking Type</span>
                   </div>
-                  <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 uppercase font-bold">
-                    {(settings.trackingMode === 'face') ? 'MindAR Face Mesh' : (settings.trackingMode === 'surface') ? 'WebXR Surface Hit-Test' : 'MindAR Image'}
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
+                    Locked
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5">
-                  {/* Image Tracking Mode Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateSettings({ trackingMode: 'image' });
-                      Object.values(objects).forEach(obj => {
-                        if (obj.type === 'imageTarget') {
-                          updateObject(obj.id, {
-                            name: obj.name === 'Face Target' || obj.name === 'Surface Target' ? 'AR Target' : obj.name,
-                            properties: { ...obj.properties, targetType: 'image' }
-                          });
-                        }
-                      });
-                      useEditorStore.getState().addToast("Switched scene to Image Target Tracking Mode");
-                    }}
-                    className={cn(
-                      "p-2 rounded-lg border flex flex-col gap-1 text-left transition-all cursor-pointer",
-                      (settings.trackingMode || 'image') === 'image'
-                        ? "bg-blue-600/15 border-blue-500/50 text-white ring-1 ring-blue-500/30"
-                        : "bg-[#18181B] border-[#2A2A2E] text-gray-400 hover:border-gray-600 hover:text-white"
-                    )}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1 font-bold text-[10px]">
-                        <ImageIcon size={12} className="text-blue-400" />
-                        <span>Image</span>
-                      </div>
-                      {(settings.trackingMode || 'image') === 'image' && (
-                        <Check size={11} className="text-blue-400 stroke-[3]" />
+                <div className="p-3 rounded-xl bg-[#18181b] border border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
+                      {settings.trackingMode === 'face' ? (
+                        <Smile size={14} className="text-indigo-400" />
+                      ) : settings.trackingMode === 'surface' ? (
+                        <Scan size={14} className="text-emerald-400" />
+                      ) : settings.trackingMode === 'world' ? (
+                        <Compass size={14} className="text-cyan-400" />
+                      ) : (
+                        <ImageIcon size={14} className="text-blue-400" />
                       )}
                     </div>
-                    <span className="text-[8px] text-gray-400 leading-tight">
-                      2D prints
-                    </span>
-                  </button>
-
-                  {/* Face Tracking Mode Button */}
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-white truncate">
+                        {settings.trackingMode === 'face'
+                          ? 'Face Tracking AR'
+                          : settings.trackingMode === 'surface'
+                            ? 'Surface Tracking AR'
+                            : settings.trackingMode === 'world'
+                              ? 'World Spatial AR'
+                              : 'Image Target AR'}
+                      </p>
+                      <p className="text-[10px] text-zinc-500 truncate">
+                        {settings.trackingMode === 'face'
+                          ? 'MindAR Face · Locked per scene'
+                          : settings.trackingMode === 'surface'
+                            ? 'WebXR Hit-Test · Locked per scene'
+                            : settings.trackingMode === 'world'
+                              ? 'WebXR 6DOF · Locked per scene'
+                              : 'MindAR Image · Locked per scene'}
+                      </p>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      updateSettings({ trackingMode: 'face' });
-                      Object.values(objects).forEach(obj => {
-                        if (obj.type === 'imageTarget') {
-                          updateObject(obj.id, {
-                            name: 'Face Target',
-                            properties: { ...obj.properties, targetType: 'face' }
-                          });
-                        }
-                      });
-                      useEditorStore.getState().addToast("Switched scene to Face Mesh Tracking Mode (Single Target)");
-                    }}
-                    className={cn(
-                      "p-2 rounded-lg border flex flex-col gap-1 text-left transition-all cursor-pointer",
-                      settings.trackingMode === 'face'
-                        ? "bg-purple-600/15 border-purple-500/50 text-white ring-1 ring-purple-500/30"
-                        : "bg-[#18181B] border-[#2A2A2E] text-gray-400 hover:border-gray-600 hover:text-white"
-                    )}
+                    onClick={() => useEditorStore.getState().setIsTrackingModeModalOpen(true)}
+                    className="px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10px] font-medium text-zinc-200 transition-colors cursor-pointer shrink-0"
                   >
-                    <div className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1 font-bold text-[10px]">
-                        <Smile size={12} className="text-purple-400" />
-                        <span>Face</span>
-                      </div>
-                      {settings.trackingMode === 'face' && (
-                        <Check size={11} className="text-purple-400 stroke-[3]" />
-                      )}
-                    </div>
-                    <span className="text-[8px] text-gray-400 leading-tight">
-                      3D mesh
-                    </span>
-                  </button>
-
-                  {/* Surface Tracking Mode Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateSettings({ trackingMode: 'surface' });
-                      Object.values(objects).forEach(obj => {
-                        if (obj.type === 'imageTarget') {
-                          updateObject(obj.id, {
-                            name: 'Surface Target',
-                            properties: { 
-                              ...obj.properties, 
-                              targetType: 'surface',
-                              surfaceOrientation: obj.properties.surfaceOrientation || 'horizontal',
-                              surfaceType: obj.properties.surfaceType || 'floor',
-                              placementMethod: obj.properties.placementMethod || 'tap',
-                              showReticle: obj.properties.showReticle ?? true,
-                              reticleStyle: obj.properties.reticleStyle || 'modern_ring',
-                              surfaceGridSize: obj.properties.surfaceGridSize || 2,
-                              showGrid: obj.properties.showGrid ?? true
-                            }
-                          });
-                        }
-                      });
-                      useEditorStore.getState().addToast("Switched scene to WebXR Surface Tracking Mode (Floor & Wall)");
-                    }}
-                    className={cn(
-                      "p-2 rounded-lg border flex flex-col gap-1 text-left transition-all cursor-pointer",
-                      settings.trackingMode === 'surface'
-                        ? "bg-emerald-600/15 border-emerald-500/50 text-white ring-1 ring-emerald-500/30"
-                        : "bg-[#18181B] border-[#2A2A2E] text-gray-400 hover:border-gray-600 hover:text-white"
-                    )}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1 font-bold text-[10px]">
-                        <Scan size={12} className="text-emerald-400" />
-                        <span>Surface</span>
-                      </div>
-                      {settings.trackingMode === 'surface' && (
-                        <Check size={11} className="text-emerald-400 stroke-[3]" />
-                      )}
-                    </div>
-                    <span className="text-[8px] text-gray-400 leading-tight">
-                      Floor & wall
-                    </span>
+                    New Scene
                   </button>
                 </div>
 
@@ -3622,9 +3551,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                 )}
 
                 {settings.trackingMode === 'face' && (
-                  <div className="p-2 rounded bg-purple-500/10 border border-purple-500/20 text-[9px] text-purple-300 flex items-center gap-1.5 mt-1">
-                    <Smile size={12} className="text-purple-400 shrink-0" />
-                    <span>Face tracking scenes support a single face target with landmark anchors.</span>
+                  <div className="mt-2">
+                    <FaceStudioInspectorSection />
                   </div>
                 )}
 
@@ -4357,16 +4285,21 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                         Scale
                       </span>
                       <button
-                        onClick={() => setLinkAxes(!linkAxes)}
+                        type="button"
+                        onClick={() => toggleUniformScaleLocked()}
                         className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold transition-all cursor-pointer ${
-                          linkAxes 
-                            ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' 
-                            : 'bg-white/5 text-gray-500 hover:text-gray-300 border border-transparent'
+                          linkAxes
+                            ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/40'
+                            : 'bg-white/5 text-zinc-400 hover:text-white border border-transparent'
                         }`}
-                        title={linkAxes ? 'Unlink Scale Axes (Individual Scaling)' : 'Link Scale Axes (Uniform Proportional Scaling)'}
+                        title={
+                          linkAxes
+                            ? 'Aspect Ratio Locked across Inspector & 3D Gizmo (hold Shift while dragging to override)'
+                            : 'Free Axis Scaling (hold Shift while dragging to lock aspect ratio)'
+                        }
                       >
                         {linkAxes ? <Link size={10} /> : <Unlink size={10} />}
-                        <span>{linkAxes ? 'Linked' : 'Unlinked'}</span>
+                        <span>{linkAxes ? 'Lock Ratio' : 'Unlocked'}</span>
                       </button>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
@@ -4398,20 +4331,43 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                         className="focus-within:border-blue-500/50"
                       />
                     </div>
+                    {selectionMetrics && selectionMetrics.objectId === obj.id && (
+                      <div className="mt-1 pt-1.5 border-t border-white/6 flex items-center justify-between text-[10px] font-mono tabular-nums text-zinc-400">
+                        <span>
+                          {selectionMetrics.width.toFixed(2)} × {selectionMetrics.height.toFixed(2)} ×{' '}
+                          {selectionMetrics.depth.toFixed(2)} m
+                        </span>
+                        <span className="text-indigo-300">
+                          {selectionMetrics.coveragePercent}% {selectionMetrics.referenceLabel}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Prominent Reset Transform Button */}
-                <button
-                  type="button"
-                  onClick={handleResetTransform}
-                  disabled={obj.locked}
-                  className="w-full py-2 px-3 bg-[#161722] hover:bg-[#202235] text-gray-300 hover:text-white border border-[#2d314d] rounded-xl text-[10px] font-mono font-bold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 shadow-sm"
-                  title="Revert selected object position to (0,0,0), rotation to (0,0,0), and scale to (1,1,1) in a single click"
-                >
-                  <RotateCcw size={12} className="text-cyan-400" />
-                  <span>Reset Transform (Pos 0,0,0 • Rot 0,0,0 • Scl 1,1,1)</span>
-                </button>
+                {/* Reset Transform & One-Click Fit to Target */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleResetTransform}
+                    disabled={obj.locked}
+                    className="py-1.5 px-2 bg-[#161722] hover:bg-[#202235] text-zinc-300 hover:text-white border border-white/10 rounded-lg text-[10px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    title="Reset position (0,0,0), rotation (0,0,0), and scale (1,1,1)"
+                  >
+                    <RotateCcw size={11} className="text-cyan-400 shrink-0" />
+                    <span className="truncate">Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('trigger-fit-to-target'))}
+                    disabled={obj.locked || obj.type === 'imageTarget'}
+                    className="py-1.5 px-2 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 hover:text-white border border-indigo-400/30 rounded-lg text-[10px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    title="Scale uniformly to the ideal tracking-target proportion (Image 40%, Face 85%, Surface 0.5m)"
+                  >
+                    <Maximize2 size={11} className="text-indigo-300 shrink-0" />
+                    <span className="truncate">Fit to Target</span>
+                  </button>
+                </div>
               </div>
             </InspectorSection>
           ) : (
@@ -7064,6 +7020,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
             {/* --- 3. PHOTO BILLBOARD / 3D TEXTURE PLANE SECTION --- */}
             {(obj.type === 'image' || obj.type === 'plane') && (
               <div className="flex flex-col gap-3">
+                <FaceStickerInspectorSection obj={obj} onChangeProp={handlePropertyChange} />
+
                 <div className="flex flex-col gap-1">
                   <MediaAssetPicker 
                     value={obj.properties.textureUrl || obj.properties.imageUrl || obj.properties.url || ''}
@@ -9259,105 +9217,38 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   )}
                 </div>
 
-                {/* Target Type Switcher */}
-                <div className="p-2.5 rounded-xl bg-[#0F0F0F] border border-[#222] flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                      <Sparkles size={12} className="text-blue-400" />
-                      Target Type
-                    </label>
-                    <span className="text-[9px] font-mono text-[#777]">
-                      {(obj.properties.targetType || settings.trackingMode) === 'face' 
-                        ? 'MindAR Face v1.2' 
-                        : (obj.properties.targetType || settings.trackingMode) === 'surface'
-                          ? 'WebXR Surface v1.0'
-                          : (obj.properties.targetType || settings.trackingMode) === 'world'
-                            ? 'WebXR World 6DOF'
-                            : 'MindAR Image v1.2'}
-                    </span>
+                {/* Locked Target Type Indicator */}
+                <div className="p-2.5 rounded-xl bg-[#141416] border border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock size={12} className="text-zinc-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-semibold text-white truncate">
+                        {(obj.properties.targetType || settings.trackingMode) === 'face'
+                          ? 'Face Target (Locked)'
+                          : (obj.properties.targetType || settings.trackingMode) === 'surface'
+                            ? 'Surface Target (Locked)'
+                            : (obj.properties.targetType || settings.trackingMode) === 'world'
+                              ? 'World Target (Locked)'
+                              : 'Image Target (Locked)'}
+                      </div>
+                      <div className="text-[9px] font-mono text-zinc-500 truncate">
+                        {(obj.properties.targetType || settings.trackingMode) === 'face'
+                          ? 'MindAR Face v1.2'
+                          : (obj.properties.targetType || settings.trackingMode) === 'surface'
+                            ? 'WebXR Surface Hit-Test'
+                            : (obj.properties.targetType || settings.trackingMode) === 'world'
+                              ? 'WebXR World 6DOF'
+                              : 'MindAR Image v1.2'}
+                      </div>
+                    </div>
                   </div>
-
-                  <div className="grid grid-cols-4 gap-1 p-1 bg-[#161616] rounded-lg border border-[#252525]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handlePropertyChange('targetType', 'image');
-                        updateSettings({ trackingMode: 'image' });
-                        if (obj.name === 'Face Target' || obj.name === 'Surface Target' || obj.name === 'World Target') {
-                          handlePropertyChange('name', 'Image Target');
-                        }
-                        useEditorStore.getState().addToast('Target switched to Image Target');
-                      }}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
-                        (obj.properties.targetType || settings.trackingMode || 'image') === 'image'
-                          ? 'bg-blue-600 text-white shadow-md'
-                          : 'text-[#888] hover:text-white hover:bg-[#222]'
-                      }`}
-                    >
-                      <ImageIcon size={12} />
-                      <span>Image</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handlePropertyChange('targetType', 'face');
-                        updateSettings({ trackingMode: 'face' });
-                        if (obj.name === 'Image Target' || obj.name === 'Surface Target' || obj.name === 'World Target') {
-                          handlePropertyChange('name', 'Face Target');
-                        }
-                        useEditorStore.getState().addToast('Target switched to Face Target');
-                      }}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
-                        (obj.properties.targetType || settings.trackingMode) === 'face'
-                          ? 'bg-purple-600 text-white shadow-md'
-                          : 'text-[#888] hover:text-white hover:bg-[#222]'
-                      }`}
-                    >
-                      <Smile size={12} />
-                      <span>Face</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handlePropertyChange('targetType', 'surface');
-                        updateSettings({ trackingMode: 'surface' });
-                        if (obj.name === 'Image Target' || obj.name === 'Face Target' || obj.name === 'World Target' || obj.name === 'AR Target') {
-                          handlePropertyChange('name', 'Surface Target');
-                        }
-                        useEditorStore.getState().addToast('Target switched to Surface Target (WebXR Hit-Test)');
-                      }}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
-                        (obj.properties.targetType || settings.trackingMode) === 'surface'
-                          ? 'bg-emerald-600 text-white shadow-md'
-                          : 'text-[#888] hover:text-white hover:bg-[#222]'
-                      }`}
-                    >
-                      <Scan size={12} />
-                      <span>Surface</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handlePropertyChange('targetType', 'world');
-                        updateSettings({ trackingMode: 'world' });
-                        if (obj.name === 'Image Target' || obj.name === 'Face Target' || obj.name === 'Surface Target' || obj.name === 'AR Target') {
-                          handlePropertyChange('name', 'World Target');
-                        }
-                        useEditorStore.getState().addToast('Target switched to World Target (WebXR 6DOF)');
-                      }}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
-                        (obj.properties.targetType || settings.trackingMode) === 'world'
-                          ? 'bg-amber-600 text-white shadow-md'
-                          : 'text-[#888] hover:text-white hover:bg-[#222]'
-                      }`}
-                    >
-                      <Compass size={12} />
-                      <span>World</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => useEditorStore.getState().setIsTrackingModeModalOpen(true)}
+                    className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[9px] font-medium text-zinc-200 transition-colors cursor-pointer shrink-0"
+                  >
+                    New Scene
+                  </button>
                 </div>
 
                 {/* IMAGE TARGET SPECIFIC CONTROLS */}
@@ -9678,116 +9569,60 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                 ) : (
                   /* FACE TARGET SPECIFIC CONTROLS */
                   <div className="flex flex-col gap-3 pt-1">
-                    {/* Face Anchor Selector */}
+                    {/* Face Anchor Selector (10 Canonical Landmarks) */}
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-[10px] text-[#888] font-bold flex items-center gap-1.5">
-                        <User size={12} className="text-purple-400" />
-                        Face Anchor Point
+                      <label className="text-[10px] text-[#888] font-bold flex items-center justify-between">
+                        <span className="flex items-center gap-1.5">
+                          <User size={12} className="text-purple-400" />
+                          Face Anchor Point
+                        </span>
+                        <span className="text-[9px] font-mono text-purple-300 tabular-nums">17 cm Head</span>
                       </label>
                       <div className="grid grid-cols-2 gap-1.5">
-                        {[
-                          { id: 'head', name: 'Head / Nose Bridge', icon: '👤' },
-                          { id: 'nose', name: 'Nose Tip', icon: '👃' },
-                          { id: 'forehead', name: 'Forehead / Crown', icon: '🧢' },
-                          { id: 'chin', name: 'Chin / Jawline', icon: '🧔' },
-                          { id: 'leftEye', name: 'Left Eye', icon: '👁️' },
-                          { id: 'rightEye', name: 'Right Eye', icon: '👁️' },
-                          { id: 'mouth', name: 'Mouth / Lips', icon: '👄' },
-                          { id: 'leftEar', name: 'Left Ear (Audio/Piercing)', icon: '👂' },
-                          { id: 'rightEar', name: 'Right Ear (Audio/Piercing)', icon: '👂' },
-                        ].map(item => {
+                        {FACE_LANDMARK_LIST.map((lm) => {
                           const activeAnchor = settings.faceAnchor || 'head';
-                          const isSelected = activeAnchor === item.id;
+                          const isSelected = activeAnchor === lm.id;
                           return (
                             <button
-                              key={item.id}
+                              key={lm.id}
                               type="button"
                               onClick={() => {
-                                updateSettings({ faceAnchor: item.id as any });
-                                useEditorStore.getState().addToast(`Face Anchor set to ${item.name}`);
+                                updateSettings({ faceAnchor: lm.id });
+                                useEditorStore.getState().addToast(`Face Anchor set to ${lm.label}`);
                               }}
-                              className={`p-1.5 rounded-lg border text-left flex items-center gap-1.5 transition-all cursor-pointer ${
+                              className={`p-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
                                 isSelected
                                   ? 'bg-purple-950/40 border-purple-500 text-white font-bold'
                                   : 'bg-[#121212] border-[#222] text-[#888] hover:text-white hover:border-[#333]'
                               }`}
                             >
-                              <span className="text-xs">{item.icon}</span>
-                              <span className="text-[10px] truncate">{item.name}</span>
+                              <span className="text-[10px] truncate">{lm.shortLabel}</span>
+                              <span className="text-[8px] font-mono text-gray-500 tabular-nums">#{lm.mindArIndex}</span>
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {/* SparkAR & MindAR Realistic Face Mesh Options */}
-                    <div className="flex flex-col gap-2 pt-2 border-t border-[#222]">
-                      <label className="text-[10px] font-bold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Smile size={12} />
-                        Face Mesh Visual Assets
-                      </label>
-
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {[
-                          { id: 'sparkar', name: 'SparkAR Canonical UV', desc: 'faceMesh.png skin map' },
-                          { id: 'robbieFeminine', name: 'SparkAR Feminine Guide', desc: 'faceFeminine.jpg makeup map' },
-                          { id: 'robbieMasculine', name: 'SparkAR Masculine Guide', desc: 'faceMasculine.jpg facial features' },
-                          { id: 'robbieTrackingMap', name: 'SparkAR Landmark Grid', desc: 'faceMeshTrackers.png landmarks' },
-                          { id: 'robbieMask', name: 'SparkAR Face Alpha Mask', desc: 'faceMeshMask.png edge mask' },
-                          { id: 'robbieMaskA', name: 'SparkAR Mask Variant A', desc: 'faceMeshMaskA.jpg soft mask' },
-                          { id: 'robbieMaskB', name: 'SparkAR Mask Variant B', desc: 'faceMeshMaskB.jpg full mask' },
-                          { id: 'robbieStaticMesh', name: 'SparkAR 3D Face OBJ', desc: 'faceMesh.obj 3D geometry' },
-                          { id: 'wireframe', name: 'Topology Wireframe', desc: '3D Mesh Wireframe' },
-                        ].map(mOption => {
-                          const activeMesh = settings.faceMeshType || 'sparkar';
-                          const isSelected = activeMesh === mOption.id;
-                          return (
-                            <button
-                              key={mOption.id}
-                              type="button"
-                              onClick={() => {
-                                updateSettings({ faceMeshType: mOption.id as any, showFaceMesh: true });
-                                useEditorStore.getState().addToast(`Face Mesh updated to ${mOption.name}`);
-                              }}
-                              className={`p-2 rounded-lg border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-purple-900/30 border-purple-500 text-white font-bold'
-                                  : 'bg-[#121212] border-[#222] text-[#888] hover:text-white hover:border-[#333]'
-                              }`}
-                            >
-                              <span className="text-[10px] text-white font-bold">{mOption.name}</span>
-                              <span className="text-[8px] text-[#666]">{mOption.desc}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <label className="p-2 rounded-lg border border-[#222] bg-[#121212] hover:bg-[#181818] transition-colors cursor-pointer flex items-center justify-between mt-1">
-                        <span className="text-[10px] font-bold text-white">Enable Face Mesh Overlay</span>
-                        <input
-                          type="checkbox"
-                          checked={settings.showFaceMesh ?? true}
-                          onChange={(e) => updateSettings({ showFaceMesh: e.target.checked })}
-                          className="w-3.5 h-3.5 rounded border-[#333] text-purple-600 focus:ring-purple-500 bg-[#222] cursor-pointer"
-                        />
-                      </label>
+                    {/* Real 3D Face Mesh Studio */}
+                    <div className="pt-2 border-t border-[#222]">
+                      <FaceStudioInspectorSection />
                     </div>
 
-                    {/* Realistic 3D Head Occluder Options */}
+                    {/* Studio Head Occluder Options */}
                     <div className="flex flex-col gap-2 pt-2 border-t border-[#222]">
                       <label className="text-[10px] font-bold text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
                         <Sparkles size={12} />
-                        Realistic 3D Head Occluder
+                        Head Depth Occluder
                       </label>
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1.5">
                         {[
-                          { id: 'robbieRealistic', name: 'Robbie OBJ Occluder', desc: 'High-fidelity head depth mask (.obj)' },
-                          { id: 'sparkarRealistic', name: 'SparkAR GLTF', desc: 'Standard GLTF head depth mask' },
-                          { id: 'default', name: 'Standard MindAR', desc: 'Basic MindAR Mesh Occluder' },
-                          { id: 'none', name: 'Disabled', desc: 'No Head Depth Masking' },
+                          { id: 'default', name: 'MindAR Occluder', desc: 'Native face depth shell' },
+                          { id: 'sparkarRealistic', name: 'Cranial Shell', desc: 'Studio bust occlusion' },
+                          { id: 'none', name: 'Disabled', desc: 'No depth masking' },
                         ].map(oOption => {
-                          const activeOccluder = settings.faceOccluderType || 'sparkarRealistic';
+                          const activeOccluder = settings.faceOccluderType || 'default';
                           const isSelected = activeOccluder === oOption.id;
                           return (
                             <button

@@ -23,7 +23,8 @@ import {
   Trees,
   Cpu,
   Globe,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Smile
 } from 'lucide-react';
 import { CategoryTab, DockCategory } from './assetTypes';
 
@@ -40,6 +41,14 @@ export const CANVA_DOCK_CATEGORIES: DockCategory[] = [
     iconName: 'Compass',
     accentColor: '#38bdf8',
     gradient: 'from-sky-500 to-blue-600',
+    group: 'primary',
+  },
+  {
+    id: 'face',
+    label: 'Face AR',
+    iconName: 'Smile',
+    accentColor: '#a855f7',
+    gradient: 'from-purple-500 to-fuchsia-600',
     group: 'primary',
   },
   {
@@ -245,6 +254,7 @@ export function CanvaDock({ activeTab, onSelectTab, counts = {} }: CanvaDockProp
       case 'Search': return <Search size={size} className={className} />;
       case 'Upload': return <Upload size={size} className={className} />;
       case 'LayoutGrid': return <LayoutGrid size={size} className={className} />;
+      case 'Smile': return <Smile size={size} className={className} />;
       default: return <Shapes size={size} className={className} />;
     }
   };
@@ -261,7 +271,7 @@ export function CanvaDock({ activeTab, onSelectTab, counts = {} }: CanvaDockProp
       {/* Mini App Branding - Hidden on small mobile screens to maximize category horizontal space */}
       <div className="hidden md:flex mb-3 px-2 flex-col items-center shrink-0">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/25 border border-white/20">
-          <Sparkles size={18} className="animate-pulse" />
+          <Sparkles size={18} />
         </div>
       </div>
 

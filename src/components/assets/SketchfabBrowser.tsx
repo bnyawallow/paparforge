@@ -23,6 +23,7 @@ import {
   Info
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
+import { ModelThumbnailPreview } from './ModelThumbnailPreview';
 
 export interface SketchfabModelItem {
   id: string;
@@ -91,7 +92,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Mars Curiosity Rover',
     creator: 'NASA Jet Propulsion Lab',
     category: 'space',
-    thumbnail: 'https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/ToyCar.glb',
     license: 'CC0 Public Domain',
     isFree: true,
@@ -148,7 +149,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Smithsonian Gilded Bronze Cat',
     creator: 'Smithsonian Asian Art Museum',
     category: 'museum',
-    thumbnail: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Duck/glTF-Binary/Duck.glb',
     license: 'CC0 Public Domain',
     isFree: true,
@@ -205,7 +206,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Low-Poly Birch Nature Forest',
     creator: 'Poly Pizza Assets',
     category: 'nature',
-    thumbnail: 'https://images.unsplash.com/photo-1448375240586-882707db888b?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Duck/glTF-Binary/Duck.glb',
     license: 'CC0 Public Domain',
     isFree: true,
@@ -283,7 +284,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Apex HyperCar Concept 2026',
     creator: 'Apex Studio 3D',
     category: 'vehicles',
-    thumbnail: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/main/2.0/Buggy/glTF-Binary/Buggy.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -302,7 +303,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Valkyrie Heavy Combat Mecha',
     creator: 'IronWorks Games',
     category: 'characters',
-    thumbnail: 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://modelviewer.dev/shared-assets/models/Astronaut.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -321,7 +322,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Chronograph Tourbillon Watch',
     creator: 'Horology Studio 3D',
     category: 'items',
-    thumbnail: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/AntiqueCamera/glTF-Binary/AntiqueCamera.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -340,7 +341,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Cyberpunk Neon Ronin Samurai',
     creator: 'NeoTokyo 3D',
     category: 'characters',
-    thumbnail: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -359,7 +360,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Modernist Architectural Loft Room',
     creator: 'ArchViz Pro 3D',
     category: 'furniture',
-    thumbnail: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -378,7 +379,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     name: 'Octo-Rotor Heavy Delivery Drone',
     creator: 'AeroTech Systems',
     category: 'vehicles',
-    thumbnail: 'https://images.unsplash.com/photo-1527977966376-1c8408f9f108?w=500&auto=format&fit=crop&q=80',
+    thumbnail: '',
     url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/main/2.0/Buggy/glTF-Binary/Buggy.glb',
     license: 'Commercial Store License',
     isFree: false,
@@ -749,11 +750,11 @@ export function SketchfabBrowser({
                 >
                   {/* Thumbnail Container */}
                   <div className="relative aspect-square w-full bg-black/60 overflow-hidden">
-                    <img 
-                      src={item.thumbnail} 
+                    <ModelThumbnailPreview
+                      thumbnailUrl={item.thumbnail}
+                      modelUrl={item.url}
                       alt={item.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
+                      className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-300"
                     />
 
                     {/* Pricing Tag Badge Top Left */}
@@ -878,10 +879,11 @@ export function SketchfabBrowser({
 
             {/* Thumbnail Preview Banner */}
             <div className="relative aspect-video rounded-xl overflow-hidden border border-white/10 bg-black/50">
-              <img 
-                src={inspectModalItem.thumbnail} 
-                alt={inspectModalItem.name} 
-                className="w-full h-full object-cover" 
+              <ModelThumbnailPreview
+                thumbnailUrl={inspectModalItem.thumbnail}
+                modelUrl={inspectModalItem.url}
+                alt={inspectModalItem.name}
+                className="w-full h-full object-contain p-3"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-4">
                 <div>

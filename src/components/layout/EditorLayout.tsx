@@ -10,10 +10,12 @@ import { PublishModal } from '../toolbar/PublishModal';
 import { UIOptimizerModal } from '../toolbar/UIOptimizerModal';
 import { SceneManagerModal } from '../scenes/SceneManagerModal';
 import { KeyboardShortcutsModal } from '../ui/KeyboardShortcutsModal';
+import { EditorStatusBar } from './EditorStatusBar';
 import { SnapToGridMenu } from './SnapToGridMenu';
 import { AlignmentToolbar } from '../toolbar/AlignmentToolbar';
 import { generateAFrameScene } from '../../lib/aframeGenerator';
 import { CasualAssetDrawer } from '../viewport/CasualAssetDrawer';
+import { CommandPaletteModal } from '../toolbar/CommandPaletteModal';
 import { useEditorStore } from '../../store/useEditorStore';
 import { 
   Layers, 
@@ -65,8 +67,7 @@ import { cn } from '../../lib/utils';
 
 export function EditorLayout() {
   const t = useTheme();
-  const editorMode = useEditorStore(state => state.editorMode);
-  const setEditorMode = useEditorStore(state => state.setEditorMode);
+
   const isPreviewMode = useEditorStore(state => state.isPreviewMode);
   const setPreviewMode = useEditorStore(state => state.setPreviewMode);
   const editingScriptObjectId = useEditorStore(state => state.editingScriptObjectId);
@@ -279,14 +280,19 @@ export function EditorLayout() {
     runCameraDiagnostics(false);
   }, [isPreviewMode, runCameraDiagnostics]);
 
-  // Window event listener for preview requests triggered from toolbar or shortcuts
+  // Window event listener for preview & publish requests triggered from toolbar, command palette, or shortcuts
   useEffect(() => {
     const handlePreviewRequest = () => {
       runCameraDiagnostics(true);
     };
+    const handlePublishRequest = () => {
+      setShowPublishModal(true);
+    };
     window.addEventListener('ar-request-camera-preview', handlePreviewRequest);
+    window.addEventListener('trigger-open-publish-modal', handlePublishRequest);
     return () => {
       window.removeEventListener('ar-request-camera-preview', handlePreviewRequest);
+      window.removeEventListener('trigger-open-publish-modal', handlePublishRequest);
     };
   }, [runCameraDiagnostics]);
 
@@ -646,6 +652,10 @@ export function EditorLayout() {
             e.preventDefault();
             state.duplicateSelection();
           }
+        } else if (e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          const state = useEditorStore.getState();
+          state.setIsCommandPaletteOpen(!state.isCommandPaletteOpen);
         } else if (e.key.toLowerCase() === 'g') {
           e.preventDefault();
           const state = useEditorStore.getState();
@@ -676,6 +686,10 @@ export function EditorLayout() {
         } else if (lowerKey === 'r' || lowerKey === 's') {
           e.preventDefault();
           useEditorStore.getState().setTransformMode('scale');
+        } else if (lowerKey === 'i') {
+          e.preventDefault();
+          const state = useEditorStore.getState();
+          state.toggleIsolateSelected();
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
           const state = useEditorStore.getState();
           if (state.selectedObjectId) {
@@ -687,8 +701,15 @@ export function EditorLayout() {
           }
         } else if (e.key === 'Escape') {
           e.preventDefault();
-          useEditorStore.getState().selectObject(null);
-          setMobileDrawer('none');
+          const state = useEditorStore.getState();
+          if (state.isCommandPaletteOpen) {
+            state.setIsCommandPaletteOpen(false);
+          } else if (state.isolatedObjectIds.length > 0) {
+            state.clearIsolation();
+          } else {
+            state.selectObject(null);
+            setMobileDrawer('none');
+          }
         }
       }
     };
@@ -728,6 +749,7 @@ export function EditorLayout() {
     <div className={`flex flex-col h-screen font-sans overflow-hidden transition-colors duration-200 ${t.bgMain} ${t.textMain}`}>
       <Toolbar />
       <AssetBrowser />
+      <CommandPaletteModal />
 
       <div className="flex flex-1 overflow-hidden relative">
         <div className={`flex-1 flex flex-col overflow-hidden transition-colors duration-200 ${t.isLight ? 'bg-[#F9F9FB]' : 'bg-[#111111]'}`}>
@@ -737,7 +759,7 @@ export function EditorLayout() {
             {/* Desktop Collapsible Hierarchy Panel */}
             {!isMobile && (
               <AnimatePresence mode="wait">
-                {!isPreviewMode && editorMode !== 'casual' && !isLeftCollapsed && (
+                {!isPreviewMode && !isLeftCollapsed && (
                   <motion.div
                     key="hierarchy-panel"
                     initial={{ opacity: 0, width: 0 }}
@@ -767,7 +789,7 @@ export function EditorLayout() {
             )}
 
             {/* Desktop Left Edge Uncollapse Button (When Left Panel is Collapsed) */}
-            {!isMobile && !isPreviewMode && editorMode !== 'casual' && isLeftCollapsed && (
+            {!isMobile && !isPreviewMode && isLeftCollapsed && (
               <button
                 onClick={() => setIsLeftCollapsed(false)}
                 className="absolute left-2 top-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#141417]/90 hover:bg-[#1f1f24] border border-[#333] hover:border-blue-500/50 text-gray-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shadow-xl backdrop-blur-md transition-all cursor-pointer group"
@@ -795,37 +817,7 @@ export function EditorLayout() {
                     }
                   }}
                 >
-                  {/* Casual vs Normal Toggle (Mobile) */}
-                  {!isPreviewMode && (
-                    <div className="flex items-center bg-[#1B1B22] p-0.5 rounded-xl border border-white/10 shrink-0 shadow-inner mr-1">
-                      <button
-                        onClick={() => setEditorMode('casual')}
-                        className={cn(
-                          "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
-                          editorMode === 'casual'
-                            ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md font-extrabold"
-                            : "text-gray-400 hover:text-white"
-                        )}
-                        title="Casual Mode: Simple game-like editor with bottom asset shelf and surface snapping"
-                      >
-                        <Gamepad2 size={12} />
-                        <span>Casual</span>
-                      </button>
-                      <button
-                        onClick={() => setEditorMode('normal')}
-                        className={cn(
-                          "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95 shrink-0",
-                          editorMode === 'normal'
-                            ? "bg-blue-600 text-white shadow-md font-extrabold"
-                            : "text-gray-400 hover:text-white"
-                        )}
-                        title="Normal Mode: Standard workspace with scene hierarchy and inspector"
-                      >
-                        <Sliders size={12} />
-                        <span>Normal</span>
-                      </button>
-                    </div>
-                  )}
+
 
                   {/* Integrated View Mode Toggle Pill (Editor / Preview) - Ergonomic position in Mobile Nav without overlapping */}
                   <div className="flex items-center bg-[#1B1B22] p-0.5 rounded-xl border border-white/10 shrink-0 shadow-inner">
@@ -862,7 +854,6 @@ export function EditorLayout() {
                     </button>
                   </div>
 
-                  {editorMode !== 'casual' && (
                     <>
                       <div className="h-5 w-px bg-white/10 shrink-0 mx-0.5" />
 
@@ -927,7 +918,6 @@ export function EditorLayout() {
                         </span>
                       </button>
                     </>
-                  )}
                 </div>
 
                 {/* Floating Multi-Selection Action Island (Visible when 2+ objects selected, scrollable) */}
@@ -1003,80 +993,41 @@ export function EditorLayout() {
                 ></div>
               )}
 
-              {/* View Mode Toggle: Editor vs Preview + Casual vs Normal Mode Switch */}
-              <div 
-                id="view-mode-toggle-container"
-                className="hidden md:flex absolute top-3 left-1/2 -translate-x-1/2 z-40 items-center bg-[#131317]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-1 shadow-2xl pointer-events-auto ring-1 ring-black/50 gap-1"
-              >
-                {/* Casual (Game) vs Normal (Pro) Switch */}
-                {!isPreviewMode && (
-                  <div className="flex items-center bg-black/40 rounded-xl p-0.5 border border-white/10 mr-0.5">
+              {/* Non-Blocking Preview Simulator Bar (shown only during Preview Mode) */}
+              {isPreviewMode && (
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2 py-1 rounded-xl bg-zinc-950/92 border border-white/12 shadow-xl pointer-events-auto text-[11px] font-medium text-zinc-200">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                    {cameraAccess === 'granted' ? 'Live Camera' : '3D Simulator'}
+                  </span>
+                  {cameraAccess !== 'granted' ? (
                     <button
-                      onClick={() => setEditorMode('casual')}
-                      className={cn(
-                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
-                        editorMode === 'casual'
-                          ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/30 font-extrabold"
-                          : "text-gray-400 hover:text-white hover:bg-white/5"
-                      )}
-                      title="Casual Mode: Simple game-like drag & drop editor with surface snapping and clean playful gizmos"
+                      onClick={() => runCameraDiagnostics(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white cursor-pointer transition-colors"
+                      title="Switch to live webcam AR preview"
                     >
-                      <Gamepad2 size={13} />
-                      <span>Casual</span>
+                      <Camera size={12} />
+                      <span>{cameraAccess === 'checking' ? 'Checking…' : 'Enable Camera'}</span>
                     </button>
+                  ) : (
                     <button
-                      onClick={() => setEditorMode('normal')}
-                      className={cn(
-                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
-                        editorMode === 'normal'
-                          ? "bg-blue-600 text-white shadow-md shadow-blue-500/40 font-extrabold"
-                          : "text-gray-400 hover:text-white hover:bg-white/5"
-                      )}
-                      title="Normal Mode: Full standard 3D workspace with hierarchy and inspector"
+                      onClick={() => setPreviewMode(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 cursor-pointer transition-colors"
+                      title="Refresh live camera preview"
                     >
-                      <Sliders size={13} />
-                      <span>Normal</span>
+                      <RefreshCw size={11} />
+                      <span>Refresh</span>
                     </button>
-                  </div>
-                )}
-
-                <button
-                  id="view-mode-editor-btn"
-                  onClick={() => setPreviewMode(false)}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
-                    !isPreviewMode
-                      ? "bg-blue-600 text-white shadow-md shadow-blue-500/40"
-                      : "text-gray-400 hover:text-white hover:bg-white/5"
                   )}
-                  title="Editor Mode: Full workspace with transform gizmos, scene hierarchy, and inspector"
-                >
-                  <Edit3 size={13} />
-                  <span>Editor</span>
-                </button>
-                <button
-                  id="view-mode-preview-btn"
-                  onClick={() => {
-                    setPreviewMode(true);
-                    runCameraDiagnostics(true);
-                  }}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none active:scale-95",
-                    isPreviewMode
-                      ? "bg-emerald-600 text-white shadow-md shadow-emerald-500/40 ring-1 ring-emerald-400/50"
-                      : "text-gray-400 hover:text-white hover:bg-white/5"
+                  {cameraAccess === 'denied' && (
+                    <button
+                      onClick={() => setShowPermissionGuideModal(true)}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-amber-300 hover:bg-amber-500/15 cursor-pointer transition-colors"
+                      title="Camera permission guide"
+                    >
+                      <Lock size={11} />
+                      <span>Guide</span>
+                    </button>
                   )}
-                  title="Preview Mode: Simulate how end users experience the AR scene without leaving the workspace"
-                >
-                  <Camera size={13} />
-                  <span>Preview</span>
-                </button>
-              </div>
-
-              {isPreviewMode && cameraAccess === 'checking' && (
-                <div className="absolute inset-0 z-10 w-full h-full bg-[#0a0a0d] flex flex-col items-center justify-center text-white">
-                  <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-                  <span className="font-mono text-xs text-neutral-400 tracking-wider">Validating camera capabilities...</span>
                 </div>
               )}
 
@@ -1088,78 +1039,10 @@ export function EditorLayout() {
                     title="Real-Time AR Viewport"
                     allow="camera; microphone; accelerometer; gyroscope; magnetometer; xr-spatial-tracking; xr; display-capture"
                   />
-                  
-                  {/* Floating AR Active Badge */}
-                  <div className="absolute bottom-4 right-4 z-20 px-3 py-1.5 rounded-xl bg-black/85 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold tracking-wider backdrop-blur-md shadow-2xl flex items-center gap-1.5 select-none pointer-events-none uppercase">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Real-Time AR Active</span>
-                  </div>
                 </div>
               ) : (
                 <div className="absolute inset-0 z-10 w-full h-full">
                   <Viewport />
-                  {isPreviewMode && cameraAccess === 'denied' && !isSimulatorBannerDismissed && (
-                    <div className="absolute top-14 left-4 z-40 bg-[#131317]/95 border border-amber-500/35 backdrop-blur-xl shadow-2xl rounded-2xl p-4 flex flex-col gap-3 max-w-md pointer-events-auto ring-1 ring-black/50 animate-in fade-in slide-in-from-top-2 duration-200">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider font-mono">
-                          <ShieldAlert size={16} className="shrink-0" />
-                          <span>Camera Access Blocked</span>
-                        </div>
-                        <button
-                          onClick={() => setIsSimulatorBannerDismissed(true)}
-                          className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer text-xs"
-                          title="Dismiss banner and continue with 3D Simulator"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-
-                      <p className="text-[11px] text-gray-200 font-medium leading-relaxed">
-                        Camera access is currently blocked by your browser settings. The <strong>3D Simulator</strong> is active so you can continue testing all features without camera hardware.
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <button
-                          onClick={() => runCameraDiagnostics(true)}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/30 cursor-pointer active:scale-95 transition-all"
-                          title="Ask browser for camera permission again"
-                        >
-                          <RefreshCw size={12} />
-                          <span>Request Camera</span>
-                        </button>
-
-                        <button
-                          onClick={() => setShowPermissionGuideModal(true)}
-                          className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-                          title="Step-by-step instructions to unblock in your browser address bar"
-                        >
-                          <Lock size={12} />
-                          <span>How to Unblock (Guide)</span>
-                        </button>
-
-                        <button
-                          onClick={() => setShowTelemetryConsole(true)}
-                          className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white border border-white/10 text-xs font-semibold flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                          title="View diagnostic telemetry logs"
-                        >
-                          <Terminal size={11} />
-                          <span>Logs</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {isPreviewMode && cameraAccess === 'denied' && isSimulatorBannerDismissed && (
-                    <button
-                      onClick={() => setIsSimulatorBannerDismissed(false)}
-                      className="absolute top-14 left-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418]/90 border border-amber-500/30 hover:border-amber-400 text-amber-300 text-[11px] font-bold backdrop-blur-md shadow-xl hover:bg-[#1C1C22] transition-all cursor-pointer pointer-events-auto"
-                      title="Camera access blocked. Click to re-request or see unblock guide."
-                    >
-                      <ShieldAlert size={13} className="text-amber-400" />
-                      <span>3D Simulator (Camera Blocked)</span>
-                      <span className="text-[10px] underline ml-1 text-amber-200">Options</span>
-                    </button>
-                  )}
                 </div>
               )}
 
@@ -1170,21 +1053,21 @@ export function EditorLayout() {
                 </div>
               )}
 
-              {/* Casual Mode Bottom Docked Asset Shelf */}
-              {!isPreviewMode && editorMode === 'casual' && (
+              {/* Bottom Collapsible Asset Dock */}
+              {!isPreviewMode && (
                 <CasualAssetDrawer />
               )}
             </div>
 
             {/* Desktop Right Edge Uncollapse Button (When Right Panel is Collapsed) */}
-            {!isMobile && !isPreviewMode && editorMode !== 'casual' && isRightCollapsed && (
+            {!isMobile && !isPreviewMode && isRightCollapsed && (
               <button
                 onClick={() => setIsRightCollapsed(false)}
-                className="absolute right-2 top-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#141417]/90 hover:bg-[#1f1f24] border border-[#333] hover:border-blue-500/50 text-gray-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shadow-xl backdrop-blur-md transition-all cursor-pointer group"
+                className="absolute right-2 top-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#141417]/90 hover:bg-[#1f1f24] border border-[#333] hover:border-indigo-500/50 text-gray-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 shadow-xl transition-all cursor-pointer group"
                 title="Expand Properties Inspector Panel"
               >
-                <ChevronLeft size={12} className="text-gray-500 group-hover:text-blue-400" />
-                <Sliders size={13} className="text-blue-400 group-hover:scale-110 transition-transform" />
+                <ChevronLeft size={12} className="text-gray-500 group-hover:text-indigo-400" />
+                <Sliders size={13} className="text-indigo-400" />
                 <span>Properties</span>
               </button>
             )}
@@ -1192,7 +1075,7 @@ export function EditorLayout() {
             {/* Desktop Collapsible Inspector Panel */}
             {!isMobile && (
               <AnimatePresence mode="wait">
-                {!isPreviewMode && editorMode !== 'casual' && !isRightCollapsed && (
+                {!isPreviewMode && !isRightCollapsed && (
                   <motion.div
                     key="inspector-panel"
                     initial={{ opacity: 0, width: 0 }}
@@ -1254,7 +1137,7 @@ export function EditorLayout() {
       </div>
 
       {/* Mobile Touch-Optimized Navigation Dock (Scrollable with Horizontal Drag/Touch) */}
-      {isMobile && !isPreviewMode && editorMode !== 'casual' && (
+      {isMobile && !isPreviewMode && (
         <div className="relative w-full shrink-0 z-40 select-none">
           {/* Scroll Left Chevron Hint Button */}
           {canScrollLeft && (
@@ -1515,6 +1398,9 @@ export function EditorLayout() {
         </div>
       )}
 
+      {/* Compact Docked Bottom Status Bar (Messages, Live Gizmo, Dimensions, Undo/Redo) */}
+      <EditorStatusBar />
+
       {/* Mobile Drawer (Portrait: Bottom Sheet, Landscape: Side Overlay Sheet) */}
       {isMobile && (
         <AnimatePresence>
@@ -1656,31 +1542,6 @@ export function EditorLayout() {
 
       {/* Accessible Keyboard Shortcuts Modal */}
       <KeyboardShortcutsModal />
-
-      {/* Global Toast Notifications Banner */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none max-w-sm">
-        <AnimatePresence>
-          {toasts.map((toast) => (
-            <motion.div
-              key={toast.id}
-              initial={{ opacity: 0, y: 20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 400, damping: 25 }}
-              className="bg-[#141414]/95 border border-blue-500/40 text-white px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 shadow-2xl backdrop-blur-md pointer-events-auto"
-            >
-              <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse shrink-0" />
-              <span className="flex-1 font-sans tracking-wide">{toast.message}</span>
-              <button
-                onClick={() => removeToast(toast.id)}
-                className="text-gray-400 hover:text-white p-1 rounded hover:bg-white/10 transition-colors ml-1 text-[10px]"
-              >
-                ✕
-              </button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
 
       {/* Real-time Diagnostics & Camera Telemetry Console Modal */}
       {showTelemetryConsole && (

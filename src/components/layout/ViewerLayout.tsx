@@ -336,9 +336,9 @@ export function ViewerLayout() {
 
       {/* Snapshot saved toast notification */}
       {snapshotSuccess && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 bg-emerald-950/95 border border-emerald-500/50 text-white px-4 py-2 rounded-2xl text-xs font-mono font-bold shadow-2xl backdrop-blur-md flex items-center gap-2 animate-bounce">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 bg-emerald-950/95 border border-emerald-500/50 text-white px-4 py-2 rounded-xl text-xs font-mono font-bold shadow-2xl backdrop-blur-md flex items-center gap-2">
           <Check size={14} className="text-emerald-400" />
-          <span>Snapshot downloaded to device!</span>
+          <span>Snapshot downloaded to device</span>
         </div>
       )}
 
@@ -352,25 +352,25 @@ export function ViewerLayout() {
           <span>Exit AR</span>
         </button>
 
-        {/* Surface Anchored Status Pill */}
-        {projectType === 'surface' && (targetFound || isPlaced) && (
+        {/* Surface / World Anchored Status Bar */}
+        {(projectType === 'surface' || projectType === 'world') && (targetFound || isPlaced) && (
           <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-950/90 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold shadow-2xl backdrop-blur-md">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Surface Anchored • 1:1 Scale</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{projectType === 'world' ? 'World Anchored' : 'Surface Anchored'} · 1:1 Scale</span>
           </div>
         )}
 
-        {/* Face Tracked Status Pill */}
+        {/* Face Tracked Status Bar */}
         {projectType === 'face' && targetFound && (
           <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-950/90 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold shadow-2xl backdrop-blur-md">
-            <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
-            <span>Face Tracked • Landmark Anchors Active</span>
+            <span className="w-2 h-2 rounded-full bg-purple-400" />
+            <span>Face Tracked · Landmark Anchors Active</span>
           </div>
         )}
 
-        {/* Experience Mode Badge */}
+        {/* Experience Mode Label */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-neutral-950/90 text-white border border-white/10 text-[10px] font-bold tracking-widest uppercase backdrop-blur-md shadow-2xl">
-          <span className={`w-2 h-2 rounded-full animate-pulse ${
+          <span className={`w-2 h-2 rounded-full ${
             projectType === 'surface' ? 'bg-emerald-500 shadow-[0_0_8px_#10b981]' : 
             projectType === 'face' ? 'bg-purple-500 shadow-[0_0_8px_#a855f7]' : 
             projectType === 'world' ? 'bg-cyan-500 shadow-[0_0_8px_#06b6d4]' : 
@@ -417,39 +417,29 @@ export function ViewerLayout() {
           {/* MIDDLE PORTION: Specialized Tracking Scanning Reticles */}
           <div className="flex-1 flex items-center justify-center">
             {!targetFound && (
-              <div className="animate-pulse">
-                {projectType === 'surface' && (
+              <div>
+                {(projectType === 'surface' || projectType === 'world') && (
                   <div className="relative w-64 h-64 flex flex-col items-center justify-center">
-                    <div className="absolute inset-0 border border-emerald-500/30 rounded-full animate-ping opacity-30" style={{ animationDuration: '3s' }} />
-                    <div className="relative w-56 h-56 border border-emerald-500/20 rounded-full flex items-center justify-center">
-                      <div className="absolute inset-0 border border-emerald-500/30 rounded-full scale-95" />
-                      <div className="absolute w-10 h-10 border-t-2 border-l-2 border-emerald-400 top-0 left-0 rounded-tl-xl" />
-                      <div className="absolute w-10 h-10 border-t-2 border-r-2 border-emerald-400 top-0 right-0 rounded-tr-xl" />
-                      <div className="absolute w-10 h-10 border-b-2 border-l-2 border-emerald-400 bottom-0 left-0 rounded-bl-xl" />
-                      <div className="absolute w-10 h-10 border-b-2 border-r-2 border-emerald-400 bottom-0 right-0 rounded-br-xl" />
-                      <Sparkles className="w-8 h-8 text-emerald-400 animate-[spin_8s_linear_infinite]" />
+                    <div className={`relative w-56 h-56 border ${projectType === 'world' ? 'border-cyan-500/25' : 'border-emerald-500/25'} rounded-full flex items-center justify-center`}>
+                      <div className={`absolute inset-0 border ${projectType === 'world' ? 'border-cyan-500/35' : 'border-emerald-500/35'} rounded-full scale-95`} />
+                      <div className={`absolute w-10 h-10 border-t-2 border-l-2 ${projectType === 'world' ? 'border-cyan-400' : 'border-emerald-400'} top-0 left-0 rounded-tl-xl`} />
+                      <div className={`absolute w-10 h-10 border-t-2 border-r-2 ${projectType === 'world' ? 'border-cyan-400' : 'border-emerald-400'} top-0 right-0 rounded-tr-xl`} />
+                      <div className={`absolute w-10 h-10 border-b-2 border-l-2 ${projectType === 'world' ? 'border-cyan-400' : 'border-emerald-400'} bottom-0 left-0 rounded-bl-xl`} />
+                      <div className={`absolute w-10 h-10 border-b-2 border-r-2 ${projectType === 'world' ? 'border-cyan-400' : 'border-emerald-400'} bottom-0 right-0 rounded-br-xl`} />
+                      {projectType === 'world' ? (
+                        <Globe className="w-8 h-8 text-cyan-400" />
+                      ) : (
+                        <Scan className="w-8 h-8 text-emerald-400" />
+                      )}
                     </div>
-                    <div className="mt-4 px-3 py-1 rounded-full bg-neutral-950/80 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono font-bold tracking-wide shadow-lg backdrop-blur-md">
-                      Tap Screen to Anchor
+                    <div className={`mt-4 px-3 py-1 rounded-lg bg-neutral-950/85 border ${projectType === 'world' ? 'border-cyan-500/40 text-cyan-300' : 'border-emerald-500/40 text-emerald-300'} text-[10px] font-mono font-bold tracking-wide shadow-lg backdrop-blur-md`}>
+                      Tap Surface to Place
                     </div>
-                  </div>
-                )}
-
-                {projectType === 'world' && (
-                  <div className="relative w-56 h-56 border border-cyan-500/20 rounded-full flex items-center justify-center">
-                    <div className="absolute inset-0 border border-cyan-500/30 rounded-full scale-95" />
-                    <div className="absolute w-12 h-12 border-2 border-dashed border-cyan-400/60 rounded-full animate-spin" />
-                    <div className="absolute w-10 h-10 border-t-2 border-l-2 border-cyan-400 top-0 left-0 rounded-tl-xl" />
-                    <div className="absolute w-10 h-10 border-t-2 border-r-2 border-cyan-400 top-0 right-0 rounded-tr-xl" />
-                    <div className="absolute w-10 h-10 border-b-2 border-l-2 border-cyan-400 bottom-0 left-0 rounded-bl-xl" />
-                    <div className="absolute w-10 h-10 border-b-2 border-r-2 border-cyan-400 bottom-0 right-0 rounded-br-xl" />
-                    <Globe className="w-8 h-8 text-cyan-400 animate-pulse" />
                   </div>
                 )}
 
                 {projectType === 'face' && (
                   <div className="relative w-64 h-80 flex flex-col items-center justify-center select-none">
-                    <div className="absolute inset-0 border border-purple-500/20 rounded-[100px] animate-ping opacity-20" style={{ animationDuration: '3.5s' }} />
                     <div className="relative w-56 h-72 border-2 border-purple-500/40 rounded-[90px] flex flex-col items-center justify-between p-4 bg-purple-950/15 backdrop-blur-[2px]">
                       <div className="absolute top-2 left-6 w-5 h-5 border-t-2 border-l-2 border-cyan-400 rounded-tl-lg" />
                       <div className="absolute top-2 right-6 w-5 h-5 border-t-2 border-r-2 border-cyan-400 rounded-tr-lg" />
@@ -457,7 +447,7 @@ export function ViewerLayout() {
                       <div className="absolute bottom-2 right-6 w-5 h-5 border-b-2 border-r-2 border-cyan-400 rounded-br-lg" />
 
                       <div className="w-full flex items-center justify-center pt-2">
-                        <div className="w-2 h-2 rounded-full bg-cyan-400/80 animate-ping" />
+                        <div className="w-2 h-2 rounded-full bg-cyan-400/80" />
                       </div>
 
                       <div className="w-full flex items-center justify-around px-2 my-auto">
@@ -470,14 +460,13 @@ export function ViewerLayout() {
                         </div>
                       </div>
 
-                      <div className="absolute left-6 right-6 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_10px_#22d3ee] animate-bounce" style={{ top: '48%' }} />
+                      <div className="absolute left-6 right-6 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_10px_#22d3ee]" style={{ top: '48%' }} />
 
                       <div className="w-12 h-3 border-b-2 border-purple-400/50 rounded-b-full pb-1" />
                     </div>
 
-                    <div className="mt-4 px-3 py-1 rounded-full bg-neutral-950/85 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold tracking-wide shadow-lg backdrop-blur-md flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
-                      <span>Center Face in Frame</span>
+                    <div className="mt-4 px-3 py-1 rounded-lg bg-neutral-950/85 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold tracking-wide shadow-lg backdrop-blur-md">
+                      Center Face in Frame
                     </div>
                   </div>
                 )}
@@ -543,7 +532,7 @@ export function ViewerLayout() {
 
             {/* INTERACTION TOOLBAR: Swaps based on mode */}
             <div className="w-full bg-neutral-950/90 border border-white/10 rounded-2xl p-3 flex items-center justify-around shadow-2xl backdrop-blur-md">
-              {projectType === 'surface' && (
+              {(projectType === 'surface' || projectType === 'world') && (
                 <div className="w-full flex items-center justify-between gap-2 px-1">
                   {/* 1:1 True Scale Indicator & Toggle */}
                   <button
@@ -553,7 +542,7 @@ export function ViewerLayout() {
                     }`}
                     title="Real-World 1:1 Physical Scale"
                   >
-                    <span className="text-[10px] font-mono font-extrabold text-emerald-400">100%</span>
+                    <span className="text-[10px] font-mono font-extrabold text-emerald-400 tabular-nums">100%</span>
                     <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">1:1 Scale</span>
                   </button>
 
@@ -594,38 +583,12 @@ export function ViewerLayout() {
                   <button
                     onClick={handleReanchor}
                     className="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-all cursor-pointer"
-                    title="Pick up and re-anchor on a new surface"
+                    title="Pick up and re-place on a new surface"
                   >
                     <Scan size={14} className="text-emerald-400" />
                     <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">Re-Place</span>
                   </button>
                 </div>
-              )}
-
-              {projectType === 'world' && (
-                <>
-                  <div className="flex flex-col items-center gap-1 flex-1 border-r border-white/5 text-center">
-                    <div className="p-1.5 rounded-xl bg-cyan-500/10 text-cyan-400 mb-1">
-                      <Globe className="w-4 h-4" />
-                    </div>
-                    <span className="text-[9px] font-bold text-white">Spatial Anchor</span>
-                    <span className="text-[8px] text-neutral-400 leading-none">6DOF Stable</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1 border-r border-white/5 text-center">
-                    <div className="p-1.5 rounded-xl bg-cyan-500/10 text-cyan-400 mb-1">
-                      <Move className="w-4 h-4" />
-                    </div>
-                    <span className="text-[9px] font-bold text-white">Navigate</span>
-                    <span className="text-[8px] text-neutral-400 leading-none">Walk around</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1 text-center">
-                    <div className="p-1.5 rounded-xl bg-cyan-500/10 text-cyan-400 mb-1">
-                      <Sparkles className="w-4 h-4" />
-                    </div>
-                    <span className="text-[9px] font-bold text-white">Interact</span>
-                    <span className="text-[8px] text-neutral-400 leading-none">Tap to trigger</span>
-                  </div>
-                </>
               )}
 
               {projectType === 'face' && (
@@ -711,21 +674,17 @@ export function ViewerLayout() {
               )}
             </div>
 
-            {/* Gesture Tip Pill for Surface Experiences */}
-            {projectType === 'surface' && (
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-neutral-950/80 border border-white/10 text-[9px] font-mono text-gray-300 shadow-xl backdrop-blur-md">
-                <span className="text-emerald-400">👆 1 Finger:</span> <span>Slide</span>
-                <span className="text-white/20">•</span>
-                <span className="text-emerald-400">✌️ 2 Fingers:</span> <span>Rotate & Scale</span>
+            {/* Gesture Tip Bar for Surface & World Spatial Experiences */}
+            {(projectType === 'surface' || projectType === 'world') && (
+              <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-neutral-950/85 border border-white/10 text-[9px] font-mono text-gray-300 shadow-xl backdrop-blur-md">
+                <span>Tap floor to place · 1-finger slide · 2-finger pinch & rotate</span>
               </div>
             )}
 
-            {/* Gesture Tip Pill for Face Filters */}
+            {/* Gesture Tip Bar for Face Filters */}
             {projectType === 'face' && (
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-neutral-950/80 border border-white/10 text-[9px] font-mono text-gray-300 shadow-xl backdrop-blur-md">
-                <span className="text-purple-400">👤 Position Face:</span> <span>Center in frame</span>
-                <span className="text-white/20">•</span>
-                <span className="text-purple-400">✨ Filters:</span> <span>Auto-anchored to facial landmarks</span>
+              <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-neutral-950/85 border border-white/10 text-[9px] font-mono text-gray-300 shadow-xl backdrop-blur-md">
+                <span>Center face in frame · Auto-anchored to 468 landmarks</span>
               </div>
             )}
           </div>
