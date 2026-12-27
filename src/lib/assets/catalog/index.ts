@@ -42,118 +42,11 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/furniture-kit/4573c6a40b-1677580842/sample.png',
     downloadUrl: 'https://kenney.nl/assets/furniture-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'furniture', 'interior', 'home', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: '140+ modular interior & furniture 3D models with PBR materials.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
+    notes: 'All 140 modular interior & furniture 3D GLB models (bedroom, kitchen, bathroom, seating, decor).',
     isPack: true,
     packCount: 140,
     featured: true,
-    items: [
-      {
-        id: 'kenney-furn-livingroom-chair',
-        name: 'Living Room Armchair',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/lounge-chair/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/lounge-chair/model.glb',
-        tags: ['furniture', 'chair', 'armchair', 'living room', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-dining-table',
-        name: 'Solid Dining Table',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/dining-table/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/dining-table/model.glb',
-        tags: ['furniture', 'table', 'dining', 'wood', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-coffee-table',
-        name: 'Modern Coffee Table',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/coffee-table/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/coffee-table/model.glb',
-        tags: ['furniture', 'table', 'coffee table', 'living room', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-desk',
-        name: 'Executive Office Desk',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/desk/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/desk/model.glb',
-        tags: ['furniture', 'desk', 'office', 'workstation', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-couch-medium',
-        name: 'Contemporary Lounge Sofa',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/sofa/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/sofa/model.glb',
-        tags: ['furniture', 'sofa', 'couch', 'lounge', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-bookshelf',
-        name: 'Modular Bookcase Unit',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/bookshelf/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://editor.pascal.app/items/bookshelf/model.glb',
-        tags: ['furniture', 'bookshelf', 'storage', 'shelves', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      },
-      {
-        id: 'kenney-furn-sheen-chair',
-        name: 'Velvet Dining Chair',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Furniture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/screenshot/screenshot.jpg',
-        downloadUrl: 'https://kenney.nl/assets/furniture-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
-        tags: ['furniture', 'chair', 'dining', 'velvet', 'kenney', 'cc0'],
-        packId: 'kenney-furniture-kit'
-      }
-    ]
+    items: []
   },
   {
     id: 'kenney-nature-kit',
@@ -168,73 +61,11 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/nature-kit/656a90532f-1677698896/sample.png',
     downloadUrl: 'https://kenney.nl/assets/nature-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'nature', 'trees', 'rocks', 'foliage', 'landscape', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Trees, rocks, foliage, flowers, and natural outdoor scenery.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
+    notes: 'All 329 stylized nature 3D GLB models (trees, rocks, cliffs, flowers, bushes, camp props, tiles).',
     isPack: true,
-    packCount: 65,
+    packCount: 329,
     featured: true,
-    items: [
-      {
-        id: 'kenney-nature-bush-large',
-        name: 'Large Foliage Bush',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Nature',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://editor.pascal.app/items/bush/thumbnail.webp',
-        downloadUrl: 'https://kenney.nl/assets/nature-kit',
-        modelUrl: 'https://editor.pascal.app/items/bush/model.glb',
-        tags: ['nature', 'bush', 'foliage', 'plants', 'outdoor', 'kenney', 'cc0'],
-        packId: 'kenney-nature-kit'
-      },
-      {
-        id: 'kenney-nature-pine-tree',
-        name: 'Evergreen Pine Tree',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Nature',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/nature-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
-        tags: ['nature', 'tree', 'pine', 'forest', 'evergreen', 'kenney', 'cc0'],
-        packId: 'kenney-nature-kit'
-      },
-      {
-        id: 'kenney-nature-rock-boulder',
-        name: 'Granite Rock Boulder',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Nature',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/nature-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
-        tags: ['nature', 'rock', 'stone', 'boulder', 'terrain', 'kenney', 'cc0'],
-        packId: 'kenney-nature-kit'
-      },
-      {
-        id: 'kenney-nature-birch-tree',
-        name: 'Stylized Birch Tree',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Nature',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/nature-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
-        tags: ['nature', 'tree', 'birch', 'foliage', 'landscape', 'kenney', 'cc0'],
-        packId: 'kenney-nature-kit'
-      }
-    ]
+    items: []
   },
   {
     id: 'kenney-city-suburban',
@@ -249,72 +80,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/city-kit-suburban/8c3d4e93a3-1745479402/sample.png',
     downloadUrl: 'https://kenney.nl/assets/city-kit-suburban',
     tags: ['ar', 'webxr', 'lowpoly', 'city', 'suburban', 'houses', 'roads', 'props', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Suburban homes, roads, driveways, trees, and street props.',
-    modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
+    notes: 'All 40 suburban house, driveway, fence, and greenery 3D GLB models.',
     isPack: true,
-    packCount: 90,
-    items: [
-      {
-        id: 'kenney-city-modern-house',
-        name: 'Modern Suburban Residence',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-suburban',
-        modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
-        tags: ['environment', 'building', 'house', 'suburban', 'architecture', 'kenney', 'cc0'],
-        packId: 'kenney-city-suburban'
-      },
-      {
-        id: 'kenney-city-suburban-villa',
-        name: 'Suburban Two-Story Home',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-suburban',
-        modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
-        tags: ['environment', 'building', 'villa', 'suburban', 'home', 'kenney', 'cc0'],
-        packId: 'kenney-city-suburban'
-      },
-      {
-        id: 'kenney-city-streetlight',
-        name: 'Curved Street Light Post',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/screenshot/screenshot.jpg',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-suburban',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/glTF-Binary/Lantern.glb',
-        tags: ['environment', 'props', 'light', 'streetlight', 'street', 'kenney', 'cc0'],
-        packId: 'kenney-city-suburban'
-      },
-      {
-        id: 'kenney-city-road-intersection',
-        name: 'Modular Asphalt Road Tile',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-suburban',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/glTF-Binary/Lantern.glb',
-        tags: ['environment', 'road', 'street', 'modular', 'traffic', 'kenney', 'cc0'],
-        packId: 'kenney-city-suburban'
-      }
-    ]
+    packCount: 40,
+    items: []
   },
   {
     id: 'kenney-city-industrial',
@@ -329,57 +98,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/city-kit-industrial/18dcc5d6ce-1788171818/sample.png',
     downloadUrl: 'https://kenney.nl/assets/city-kit-industrial',
     tags: ['ar', 'webxr', 'lowpoly', 'industrial', 'factory', 'pipes', 'tanks', 'warehouses', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Industrial buildings, smokestacks, storage containers, and factory equipment.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb',
+    notes: 'All 25 industrial buildings, smokestacks, storage tanks, and factory props.',
     isPack: true,
-    packCount: 75,
-    items: [
-      {
-        id: 'kenney-ind-fuel-silo',
-        name: 'Cylindrical Fuel Silo',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-industrial',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb',
-        tags: ['industrial', 'factory', 'silo', 'storage', 'tank', 'kenney', 'cc0'],
-        packId: 'kenney-city-industrial'
-      },
-      {
-        id: 'kenney-ind-warehouse',
-        name: 'Industrial Distribution Warehouse',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-industrial',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb',
-        tags: ['industrial', 'warehouse', 'factory', 'building', 'kenney', 'cc0'],
-        packId: 'kenney-city-industrial'
-      },
-      {
-        id: 'kenney-ind-container',
-        name: 'Intermodal Cargo Container',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Environment',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/city-kit-industrial',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb',
-        tags: ['industrial', 'cargo', 'container', 'shipping', 'freight', 'kenney', 'cc0'],
-        packId: 'kenney-city-industrial'
-      }
-    ]
+    packCount: 25,
+    items: []
   },
   {
     id: 'kenney-building-kit',
@@ -394,42 +116,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/building-kit/617be3e07b-1718801879/sample.png',
     downloadUrl: 'https://kenney.nl/assets/building-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'building', 'architecture', 'modular', 'doors', 'windows', 'roofs', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Modular architectural building blocks with walls, windows, and roofs.',
-    modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
+    notes: 'All 79 modular architectural building blocks with walls, windows, and roofs.',
     isPack: true,
-    packCount: 110,
-    items: [
-      {
-        id: 'kenney-bldg-office-tower',
-        name: 'Skyscraper Office Tower Block',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Architecture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/building-kit',
-        modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
-        tags: ['architecture', 'building', 'tower', 'skyscraper', 'modular', 'kenney', 'cc0'],
-        packId: 'kenney-building-kit'
-      },
-      {
-        id: 'kenney-bldg-bank-building',
-        name: 'Neo-Classical Bank Facade',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Architecture',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/building-kit',
-        modelUrl: 'https://threejs.org/examples/models/gltf/LittlestTokyo.glb',
-        tags: ['architecture', 'bank', 'columns', 'classical', 'building', 'kenney', 'cc0'],
-        packId: 'kenney-building-kit'
-      }
-    ]
+    packCount: 79,
+    items: []
   },
   {
     id: 'kenney-platformer-kit',
@@ -444,28 +134,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/platformer-kit/12fa6cafde-1775122247/sample.png',
     downloadUrl: 'https://kenney.nl/assets/platformer-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'platformer', 'character', 'coins', 'blocks', 'animated', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Animated platformer character, moving obstacles, hazards, and collectible items.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/main/2.0/CesiumMan/glTF-Binary/CesiumMan.glb',
+    notes: 'All 153 platformer 3D GLB assets (terrain blocks, coins, crates, hazards, switches).',
     isPack: true,
-    packCount: 60,
-    items: [
-      {
-        id: 'kenney-plat-cesium-hero',
-        name: 'Animated Platformer Hero',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Character',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'medium',
-        animated: true,
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/screenshot/screenshot.gif',
-        downloadUrl: 'https://kenney.nl/assets/platformer-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb',
-        tags: ['character', 'animated', 'hero', 'runner', 'walk', 'kenney', 'cc0'],
-        packId: 'kenney-platformer-kit'
-      }
-    ]
+    packCount: 153,
+    items: []
   },
   {
     id: 'kenney-space-kit',
@@ -480,58 +152,11 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/space-kit/28e67de6d9-1677698968/sample.png',
     downloadUrl: 'https://kenney.nl/assets/space-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'space', 'sci-fi', 'astronaut', 'shuttle', 'moonbase', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Spacecraft, lunar rovers, astronaut gear, and planetary outpost props.',
-    modelUrl: 'https://modelviewer.dev/shared-assets/models/Astronaut.glb',
+    notes: 'All 153 spacecraft, lunar rovers, astronauts, aliens, and planetary outpost props.',
     isPack: true,
-    packCount: 50,
+    packCount: 153,
     featured: true,
-    items: [
-      {
-        id: 'kenney-space-astronaut-model',
-        name: 'EVA Astronaut Spacewalker',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Sci-Fi',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'medium',
-        thumbnail: 'https://raw.githubusercontent.com/google/model-viewer/master/packages/shared-assets/models/NeilArmstrong.webp',
-        downloadUrl: 'https://kenney.nl/assets/space-kit',
-        modelUrl: 'https://modelviewer.dev/shared-assets/models/Astronaut.glb',
-        tags: ['space', 'sci-fi', 'astronaut', 'suit', 'nasa', 'kenney', 'cc0'],
-        packId: 'kenney-space-kit'
-      },
-      {
-        id: 'kenney-space-solar-array',
-        name: 'Deployable Solar Array Module',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Sci-Fi',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/space-kit',
-        modelUrl: 'https://threejs.org/examples/models/gltf/PrimaryIonDrive.glb',
-        tags: ['space', 'sci-fi', 'solar', 'power', 'station', 'kenney', 'cc0'],
-        packId: 'kenney-space-kit'
-      },
-      {
-        id: 'kenney-space-satellite-dish',
-        name: 'Deep Space Parabolic Dish',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Sci-Fi',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/space-kit',
-        modelUrl: 'https://threejs.org/examples/models/gltf/PrimaryIonDrive.glb',
-        tags: ['space', 'sci-fi', 'antenna', 'communications', 'satellite', 'kenney', 'cc0'],
-        packId: 'kenney-space-kit'
-      }
-    ]
+    items: []
   },
   {
     id: 'kenney-castle-kit',
@@ -546,27 +171,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/castle-kit/b047abca12-1711543631/sample.png',
     downloadUrl: 'https://kenney.nl/assets/castle-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'castle', 'medieval', 'fortress', 'towers', 'gates', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Medieval stone battlements, towers, drawbridges, and wall segments.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ChairDamaskPurplegold/glTF-Binary/ChairDamaskPurplegold.glb',
+    notes: 'All 76 medieval stone battlements, towers, drawbridges, and wall segments.',
     isPack: true,
-    packCount: 85,
-    items: [
-      {
-        id: 'kenney-castle-temple-ruin',
-        name: 'Ancient Stone Temple Ruin',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Medieval',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: '',
-        downloadUrl: 'https://kenney.nl/assets/castle-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ChairDamaskPurplegold/glTF-Binary/ChairDamaskPurplegold.glb',
-        tags: ['medieval', 'castle', 'stone', 'ruin', 'columns', 'kenney', 'cc0'],
-        packId: 'kenney-castle-kit'
-      }
-    ]
+    packCount: 76,
+    items: []
   },
   {
     id: 'kenney-food-kit',
@@ -581,27 +189,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/food-kit/7a37477a9c-1719418523/preview.png',
     downloadUrl: 'https://kenney.nl/assets/food-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'food', 'fruits', 'dishes', 'restaurant', 'props', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Low-poly dining food items, fruit baskets, beverages, and desserts.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
+    notes: 'All 200 low-poly dining food items, fruits, vegetables, beverages, and desserts.',
     isPack: true,
-    packCount: 55,
-    items: [
-      {
-        id: 'kenney-food-avocado-mesh',
-        name: 'Fresh Avocado Half',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Props',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/screenshot/screenshot.jpg',
-        downloadUrl: 'https://kenney.nl/assets/food-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb',
-        tags: ['food', 'avocado', 'fruit', 'organic', 'produce', 'kenney', 'cc0'],
-        packId: 'kenney-food-kit'
-      }
-    ]
+    packCount: 200,
+    items: []
   },
   {
     id: 'kenney-car-kit',
@@ -616,59 +207,11 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/car-kit/81f9d77bc7-1775131953/preview.png',
     downloadUrl: 'https://kenney.nl/assets/car-kit',
     tags: ['ar', 'webxr', 'lowpoly', 'car', 'vehicle', 'sedan', 'truck', 'sports', 'drivable', 'cc0', 'kenney', 'kit', 'pack'],
-    notes: 'Modular low-poly passenger cars, trucks, taxis, and emergency vehicles.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/ToyCar.glb',
+    notes: 'All 50 modular low-poly passenger cars, trucks, taxis, emergency vehicles, and track props.',
     isPack: true,
-    packCount: 30,
+    packCount: 50,
     featured: true,
-    items: [
-      {
-        id: 'kenney-car-sedan-model',
-        name: 'Compact Sedan Car (Drivable)',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Vehicle',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/screenshot/screenshot.jpg',
-        downloadUrl: 'https://kenney.nl/assets/car-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/ToyCar.glb',
-        tags: ['vehicle', 'car', 'sedan', 'drivable', 'automotive', 'kenney', 'cc0'],
-        packId: 'kenney-car-kit'
-      },
-      {
-        id: 'kenney-car-buggy-model',
-        name: 'All-Terrain Dune Buggy',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Vehicle',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/screenshot/screenshot.jpg',
-        downloadUrl: 'https://kenney.nl/assets/car-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Buggy/glTF-Binary/Buggy.glb',
-        tags: ['vehicle', 'buggy', 'offroad', 'drivable', 'kenney', 'cc0'],
-        packId: 'kenney-car-kit'
-      },
-      {
-        id: 'kenney-car-milk-truck',
-        name: 'Vintage Commercial Truck',
-        source: 'Kenney',
-        type: '3D Model',
-        category: 'Vehicle',
-        format: 'GLB',
-        license: 'CC0',
-        polyCount: 'low',
-        animated: true,
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMilkTruck/screenshot/screenshot.gif',
-        downloadUrl: 'https://kenney.nl/assets/car-kit',
-        modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMilkTruck/glTF-Binary/CesiumMilkTruck.glb',
-        tags: ['vehicle', 'truck', 'animated', 'commercial', 'kenney', 'cc0'],
-        packId: 'kenney-car-kit'
-      }
-    ]
+    items: []
   },
   {
     id: 'kenney-input-prompts',
@@ -683,26 +226,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/input-prompts/521ca9b941-1744026983/preview-xbox-series.png',
     downloadUrl: 'https://kenney.nl/assets/input-prompts',
     tags: ['ar', 'ui', 'controller', 'gamepad', 'touch', 'keyboard', 'icons', 'cc0', 'kenney', 'pack'],
-    notes: 'Clear input prompts for touch gestures, mouse, keyboard, and AR motion controllers.',
-    textureUrl: 'https://kenney.nl/media/pages/assets/input-prompts/521ca9b941-1744026983/preview-xbox-series.png',
+    notes: 'All 1,504 high-DPI input prompt sprites for touch, mouse, keyboard, Quest, and game controllers.',
     isPack: true,
-    packCount: 80,
-    items: [
-      {
-        id: 'kenney-prompt-gamepad',
-        name: 'Gamepad Button Prompts',
-        source: 'Kenney',
-        type: '2D Sprite',
-        category: 'UI',
-        format: 'PNG',
-        license: 'CC0',
-        thumbnail: 'https://kenney.nl/media/pages/assets/input-prompts/521ca9b941-1744026983/preview-xbox-series.png',
-        downloadUrl: 'https://kenney.nl/assets/input-prompts',
-        textureUrl: 'https://kenney.nl/media/pages/assets/input-prompts/521ca9b941-1744026983/preview-xbox-series.png',
-        tags: ['ui', 'prompt', 'button', 'gamepad', 'kenney', 'cc0'],
-        packId: 'kenney-input-prompts'
-      }
-    ]
+    packCount: 1504,
+    items: []
   },
   {
     id: 'kenney-ui-pack',
@@ -717,26 +244,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/ui-pack/249266460a-1718203984/sample.png',
     downloadUrl: 'https://kenney.nl/assets/ui-pack',
     tags: ['ar', 'ui', 'interface', 'hud', 'buttons', 'panels', 'sliders', 'cc0', 'kenney', 'pack'],
-    notes: 'User interface components: frames, buttons, checkboxes, dialog boxes, and progress bars.',
-    textureUrl: 'https://kenney.nl/media/pages/assets/ui-pack/249266460a-1718203984/sample.png',
+    notes: 'All 434 high-DPI UI panels, buttons, checkboxes, sliders, and arrows.',
     isPack: true,
-    packCount: 120,
-    items: [
-      {
-        id: 'kenney-ui-hud-panel',
-        name: 'AR HUD Glass Panel Frame',
-        source: 'Kenney',
-        type: 'UI',
-        category: 'UI',
-        format: 'PNG',
-        license: 'CC0',
-        thumbnail: 'https://kenney.nl/media/pages/assets/ui-pack/249266460a-1718203984/sample.png',
-        downloadUrl: 'https://kenney.nl/assets/ui-pack',
-        textureUrl: 'https://kenney.nl/media/pages/assets/ui-pack/249266460a-1718203984/sample.png',
-        tags: ['ui', 'hud', 'panel', 'frame', 'kenney', 'cc0'],
-        packId: 'kenney-ui-pack'
-      }
-    ]
+    packCount: 434,
+    items: []
   },
   {
     id: 'kenney-game-icons',
@@ -751,26 +262,10 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     thumbnail: 'https://kenney.nl/media/pages/assets/game-icons/349f36a54d-1677661575/preview.png',
     downloadUrl: 'https://kenney.nl/assets/game-icons',
     tags: ['ar', 'ui', 'icons', 'sprites', 'svg', 'game', 'hud', 'cc0', 'kenney', 'pack'],
-    notes: 'Over 1,000 vector and raster icons for games, tools, and HUD interfaces.',
-    textureUrl: 'https://kenney.nl/media/pages/assets/game-icons/349f36a54d-1677661575/preview.png',
+    notes: 'All 210 high-DPI game icons (105 White 2x + 105 Black 2x) for HUD controls and overlays.',
     isPack: true,
-    packCount: 1000,
-    items: [
-      {
-        id: 'kenney-icon-star-badge',
-        name: 'Gold Star Rating Badge',
-        source: 'Kenney',
-        type: '2D Sprite',
-        category: 'UI',
-        format: 'PNG',
-        license: 'CC0',
-        thumbnail: 'https://kenney.nl/media/pages/assets/game-icons/349f36a54d-1677661575/preview.png',
-        downloadUrl: 'https://kenney.nl/assets/game-icons',
-        textureUrl: 'https://kenney.nl/media/pages/assets/game-icons/349f36a54d-1677661575/preview.png',
-        tags: ['ui', 'icon', 'star', 'badge', 'kenney', 'cc0'],
-        packId: 'kenney-game-icons'
-      }
-    ]
+    packCount: 210,
+    items: []
   },
 
   // ==========================================
@@ -907,7 +402,7 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
         format: 'GLB',
         license: 'CC0',
         polyCount: 'low',
-        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/screenshot/screenshot.jpg',
+        thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Buggy/screenshot/screenshot.png',
         downloadUrl: 'https://quaternius.com/packs/ultimatespacekit.html',
         modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Buggy/glTF-Binary/Buggy.glb',
         tags: ['space', 'sci-fi', 'rover', 'vehicle', 'quaternius', 'cc0'],
@@ -1279,7 +774,7 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
         polyCount: 'medium',
         animated: false,
         thumbnail: 'https://cdn.polyhaven.com/asset_img/thumbs/ArmChair_01.png',
-        downloadUrl: 'https://cdn.polyhaven.com/asset_img/primary/victorian_armchair.png?height=300',
+        downloadUrl: 'https://polyhaven.com/a/ArmChair_01',
         tags: ['ar', 'webxr', 'pbr', 'furniture', 'armchair', 'leather', 'photorealistic', 'cc0', 'polyhaven'],
         notes: 'Photorealistic Chesterfield style leather armchair with deep button tufting.',
         modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
@@ -1313,7 +808,7 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
         polyCount: 'low',
         animated: false,
         thumbnail: 'https://cdn.polyhaven.com/asset_img/thumbs/wooden_spoon.png',
-        downloadUrl: 'https://cdn.polyhaven.com/asset_img/primary/brass_goblet.png?height=300',
+        downloadUrl: 'https://polyhaven.com/a/wooden_spoon',
         tags: ['ar', 'webxr', 'pbr', 'props', 'brass', 'metal', 'medieval', 'cc0', 'polyhaven'],
         notes: 'Polished antique tableware prop with authentic surface patina.',
         modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/WaterBottle/glTF-Binary/WaterBottle.glb',
@@ -1330,7 +825,7 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
         polyCount: 'low',
         animated: false,
         thumbnail: 'https://cdn.polyhaven.com/asset_img/thumbs/wooden_lantern_01.png',
-        downloadUrl: 'https://cdn.polyhaven.com/asset_img/primary/medieval_torch.png?height=300',
+        downloadUrl: 'https://polyhaven.com/a/wooden_lantern_01',
         tags: ['ar', 'webxr', 'pbr', 'lighting', 'torch', 'lantern', 'medieval', 'fire', 'cc0', 'polyhaven'],
         notes: 'Cast iron wall-mounted torch bracket and wood lantern with glass housing.',
         modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/glTF-Binary/Lantern.glb',
@@ -1482,15 +977,15 @@ export const OFFICIAL_ASSET_CATALOG: CatalogAssetItem[] = [
     source: 'Khronos',
     type: '3D Model',
     category: 'Showcase',
-    format: 'GLB',
+    format: 'glTF',
     license: 'CC-BY',
     polyCount: 'high',
     animated: false,
     thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/screenshot/screenshot.jpg',
-    downloadUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF-Binary/FlightHelmet.glb',
+    downloadUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF/FlightHelmet.gltf',
     tags: ['ar', 'webxr', 'pbr', 'showcase', 'flight', 'helmet', 'aviation', 'tactical', 'cc-by', 'khronos'],
     notes: 'Ultra high-fidelity tactical flight helmet with multiple leather and glass shader coats.',
-    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF-Binary/FlightHelmet.glb',
+    modelUrl: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF/FlightHelmet.gltf',
     featured: true
   },
   {

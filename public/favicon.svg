@@ -1,0 +1,33 @@
+<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="pf-base" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="pf-plane" x1="9" y1="28" x2="39" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="pf-top" x1="15" y1="10" x2="33" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="pf-left" x1="15" y1="18" x2="24" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="pf-right" x1="24" y1="18" x2="33" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#312E81"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="11" fill="url(#pf-base)" stroke="#3B82F6" stroke-opacity="0.45" stroke-width="1.25"/>
+  <path d="M9 13.5V10.5C9 9.67 9.67 9 10.5 9H13.5" stroke="#60A5FA" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.65"/>
+  <path d="M34.5 9H37.5C38.33 9 39 9.67 39 10.5V13.5" stroke="#60A5FA" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.65"/>
+  <path d="M12.5 29L24 23.2L35.5 29L30 37.5H12.5L9.5 32.5L12.5 29Z" fill="url(#pf-plane)" fill-opacity="0.96"/>
+  <path d="M35.5 29L30 37.5L38 33.2L35.5 29Z" fill="#60A5FA"/>
+  <path d="M24 9.5L33.5 15L24 20.5L14.5 15L24 9.5Z" fill="url(#pf-top)"/>
+  <path d="M14.5 15L24 20.5V31.5L14.5 26V15Z" fill="url(#pf-left)"/>
+  <path d="M24 20.5L33.5 15V26L24 31.5V20.5Z" fill="url(#pf-right)"/>
+  <path d="M24 20.5V31.5M24 20.5L14.5 15M24 20.5L33.5 15" stroke="#E0F2FE" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.8"/>
+</svg>

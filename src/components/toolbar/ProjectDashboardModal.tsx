@@ -5,6 +5,7 @@ import {
   Tv, Car, Utensils, Crown, Building2, BarChart2
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
+import { getDefaultPapARThumbnail } from '../../lib/thumbnails/projectThumbnail';
 import { GlassModal } from '../ui/HudComponents';
 import { TemplateType } from '../../types';
 import { AnalyticsDashboardOverlay } from '../dashboard/AnalyticsDashboardOverlay';
@@ -499,15 +500,19 @@ export function ProjectDashboardModal({ onClose }: ProjectDashboardModalProps) {
                     }`}
                   >
                     <div className="flex items-center gap-4 min-w-0">
-                      {project.thumbnail ? (
-                        <div className="w-16 h-12 rounded bg-[#0C0C0C] border border-[#2A2A2A] overflow-hidden shrink-0">
-                          <img src={project.thumbnail} alt={project.name} className="w-full h-full object-cover" />
-                        </div>
-                      ) : (
-                        <div className="w-16 h-12 rounded bg-[#0C0C0C] border border-[#2A2A2A] flex items-center justify-center shrink-0">
-                          <FolderOpen size={16} className="text-[#444]" />
-                        </div>
-                      )}
+                      <div className="w-16 h-12 rounded bg-[#090D16] border border-[#2A2A2A] overflow-hidden shrink-0">
+                        <img
+                          src={project.thumbnail || getDefaultPapARThumbnail()}
+                          alt={project.name}
+                          onError={(e) => {
+                            const fallback = getDefaultPapARThumbnail();
+                            if (e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2">
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-emerald-500 shadow-[0_0_6px_#10b981]' : 'bg-[#555]'}`}></span>

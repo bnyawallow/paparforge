@@ -147,6 +147,48 @@ export class PivotNormalizationService {
   }
 }
 
+export type ModelOrientationMode = 'auto' | 'y-up' | 'z-up' | 'x-neg-90' | 'flip-y';
+
+export const MODEL_ORIENTATION_OPTIONS: Array<{
+  value: ModelOrientationMode;
+  label: string;
+  hint: string;
+}> = [
+  { value: 'auto', label: 'Auto Upright (Z-Up)', hint: 'Uses asset metadata; defaults glTF Y-up to scene +Z up' },
+  { value: 'y-up', label: 'Y-Up → Z-Up (+90° X)', hint: 'Standard glTF 2.0 vertical alignment' },
+  { value: 'z-up', label: 'Native Z-Up (0°)', hint: 'For models already exported with +Z vertical' },
+  { value: 'x-neg-90', label: 'Invert Up (-90° X)', hint: 'For inverted or rotated exports' },
+  { value: 'flip-y', label: 'Turn Front 180°', hint: 'Standard Y-up rotated to face opposite side' },
+];
+
+/**
+ * Resolves the Euler rotation (in radians) for the outer, un-animated orientation wrapper group
+ * that aligns a loaded GLTF scene upright to the editor's Z-up coordinate system (+Z vertical).
+ */
+export function resolveModelOrientationEuler(
+  mode?: string,
+  isBillboard: boolean = false,
+  isOriginallyZUp: boolean = false
+): [number, number, number] {
+  if (isBillboard) {
+    return [0, Math.PI, 0];
+  }
+
+  switch (mode) {
+    case 'z-up':
+      return [0, 0, 0];
+    case 'y-up':
+      return [Math.PI / 2, 0, 0];
+    case 'x-neg-90':
+      return [-Math.PI / 2, 0, 0];
+    case 'flip-y':
+      return [Math.PI / 2, 0, Math.PI];
+    case 'auto':
+    default:
+      return isOriginallyZUp ? [0, 0, 0] : [Math.PI / 2, 0, 0];
+  }
+}
+
 /**
  * Standalone reconciliation function for the editor's model loader.
  * Ensures any glTF model's root object is normalized to Z-up orientation immediately upon instantiation.
@@ -154,4 +196,3 @@ export class PivotNormalizationService {
 export function reconcileModelLoaderZUp(rootObject: THREE.Object3D, isBillboard: boolean = false, isOriginallyZUp: boolean = false): void {
   PivotNormalizationService.reconcileGLTFZUpOrientation(rootObject, isBillboard, isOriginallyZUp);
 }
-

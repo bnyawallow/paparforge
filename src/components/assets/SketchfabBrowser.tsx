@@ -188,7 +188,7 @@ export const CURATED_3D_ARCHIVE: SketchfabModelItem[] = [
     creator: 'Khronos Group',
     category: 'items',
     thumbnail: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/screenshot/screenshot.jpg',
-    url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF-Binary/FlightHelmet.glb',
+    url: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF/FlightHelmet.gltf',
     license: 'CC-BY 4.0',
     isFree: true,
     priceText: 'FREE • CC-BY',

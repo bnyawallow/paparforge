@@ -37,26 +37,26 @@ function levelMeta(level: 'info' | 'success' | 'warning' | 'error', isLight = fa
   switch (level) {
     case 'error':
       return {
-        icon: <XCircle size={12} className={isLight ? 'text-red-600 shrink-0' : 'text-red-400 shrink-0'} />,
-        textClass: isLight ? 'text-red-700' : 'text-red-300',
+        icon: <XCircle size={12} className={isLight ? 'text-[#B91C1C] shrink-0' : 'text-red-400 shrink-0'} />,
+        textClass: isLight ? 'text-[#B91C1C]' : 'text-red-300',
         label: 'Error',
       };
     case 'warning':
       return {
-        icon: <AlertTriangle size={12} className={isLight ? 'text-amber-600 shrink-0' : 'text-amber-400 shrink-0'} />,
-        textClass: isLight ? 'text-amber-700' : 'text-amber-300',
+        icon: <AlertTriangle size={12} className={isLight ? 'text-[#B45309] shrink-0' : 'text-amber-400 shrink-0'} />,
+        textClass: isLight ? 'text-[#B45309]' : 'text-amber-300',
         label: 'Warning',
       };
     case 'success':
       return {
-        icon: <CheckCircle2 size={12} className={isLight ? 'text-emerald-600 shrink-0' : 'text-emerald-400 shrink-0'} />,
-        textClass: isLight ? 'text-emerald-700' : 'text-emerald-300',
+        icon: <CheckCircle2 size={12} className={isLight ? 'text-[#047857] shrink-0' : 'text-emerald-400 shrink-0'} />,
+        textClass: isLight ? 'text-[#047857]' : 'text-emerald-300',
         label: 'OK',
       };
     default:
       return {
-        icon: <Info size={12} className={isLight ? 'text-indigo-600 shrink-0' : 'text-indigo-300 shrink-0'} />,
-        textClass: isLight ? 'text-zinc-700' : 'text-zinc-300',
+        icon: <Info size={12} className={isLight ? 'text-[#1D4ED8] shrink-0' : 'text-[#60A5FA] shrink-0'} />,
+        textClass: isLight ? 'text-slate-700' : 'text-slate-300',
         label: 'Info',
       };
   }
@@ -68,6 +68,7 @@ export const EditorStatusBar: React.FC = () => {
   const isPreviewMode = useEditorStore((s) => s.isPreviewMode);
   const messageLog = useEditorStore((s) => s.messageLog);
   const unreadAlertCount = useEditorStore((s) => s.unreadAlertCount);
+  const previewEngineStatus = useEditorStore((s) => s.previewEngineStatus);
   const markAlertsRead = useEditorStore((s) => s.markAlertsRead);
   const clearMessageLog = useEditorStore((s) => s.clearMessageLog);
 
@@ -106,10 +107,8 @@ export const EditorStatusBar: React.FC = () => {
     return { warnings, errors };
   }, [messageLog]);
 
-  if (isPreviewMode) return null;
-
   const latest = messageLog.length > 0 ? messageLog[messageLog.length - 1] : null;
-  const hasSelection = Boolean(selectedObjectId || selectedObjectIds.length > 0);
+  const hasSelection = !isPreviewMode && Boolean(selectedObjectId || selectedObjectIds.length > 0);
   const showMetrics = hasSelection && selectionMetrics && selectionMetrics.objectId === selectedObjectId;
 
   const toggleLog = (nextFilter?: LogFilter) => {
@@ -339,16 +338,31 @@ export const EditorStatusBar: React.FC = () => {
             : 'bg-[#0e0e13]/96 border-white/10 text-zinc-300'
         }`}
       >
-        {/* Left: Message / Live Transform Readout */}
+        {/* Left: Preview Status Badge + Message / Live Transform Readout */}
         <button
           type="button"
           onClick={() => toggleLog()}
           className={`flex items-center gap-1.5 min-w-0 flex-1 text-left transition-colors cursor-pointer ${
             isLight ? 'hover:text-zinc-950' : 'hover:text-white'
           }`}
-          title="Toggle message history log"
+          title={isPreviewMode ? 'Toggle live preview console & error logs' : 'Toggle message history log'}
         >
-          {liveTransformNode ? (
+          {isPreviewMode && (
+            <span
+              className={`px-1.5 py-0.2 rounded text-[10px] font-mono shrink-0 border ${
+                previewEngineStatus.state === 'detected' || previewEngineStatus.state === 'ready'
+                  ? (isLight ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25')
+                  : previewEngineStatus.state === 'lost' || previewEngineStatus.state === 'fallback'
+                    ? (isLight ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-300 border-amber-500/25')
+                    : previewEngineStatus.state === 'error'
+                      ? (isLight ? 'bg-red-50 text-red-700 border-red-200' : 'bg-red-500/15 text-red-300 border-red-500/25')
+                      : (isLight ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/25')
+              }`}
+            >
+              {previewEngineStatus.label}
+            </span>
+          )}
+          {!isPreviewMode && liveTransformNode ? (
             liveTransformNode
           ) : latest ? (
             <>
@@ -365,7 +379,9 @@ export const EditorStatusBar: React.FC = () => {
           ) : (
             <>
               <Info size={12} className="text-zinc-500 shrink-0" />
-              <span className="text-zinc-500 truncate">Ready</span>
+              <span className="text-zinc-500 truncate">
+                {isPreviewMode ? 'Listening for AR runtime & console logs…' : 'Ready'}
+              </span>
             </>
           )}
           <span className="text-zinc-500 shrink-0 ml-0.5">
@@ -420,37 +436,52 @@ export const EditorStatusBar: React.FC = () => {
             </>
           )}
 
-          <div className="flex items-center gap-1 text-[10.5px] font-mono">
+          {isPreviewMode ? (
             <button
               type="button"
-              onClick={() => undo()}
-              disabled={pastCount === 0}
-              className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
-                isLight
-                  ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
-                  : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
+              onClick={() => toggleLog()}
+              className={`px-2 py-0.5 rounded font-mono text-[10.5px] transition-colors cursor-pointer ${
+                isLogOpen
+                  ? (isLight ? 'bg-zinc-900 text-white' : 'bg-white/15 text-white')
+                  : (isLight ? 'text-zinc-700 hover:bg-zinc-100' : 'text-zinc-300 hover:bg-white/10')
               }`}
-              title="Undo [⌘Z / Ctrl+Z]"
+              title="Open preview runtime console"
             >
-              <Undo2 size={11} />
-              <span>{pastCount}</span>
+              Console ({messageLog.length})
             </button>
-            <span className={isLight ? 'text-zinc-300' : 'text-zinc-600'}>·</span>
-            <button
-              type="button"
-              onClick={() => redo()}
-              disabled={futureCount === 0}
-              className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
-                isLight
-                  ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
-                  : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
-              }`}
-              title="Redo [⌘⇧Z / Ctrl+Y]"
-            >
-              <Redo2 size={11} />
-              <span>{futureCount}</span>
-            </button>
-          </div>
+          ) : (
+            <div className="flex items-center gap-1 text-[10.5px] font-mono">
+              <button
+                type="button"
+                onClick={() => undo()}
+                disabled={pastCount === 0}
+                className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
+                  isLight
+                    ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
+                    : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
+                }`}
+                title="Undo [⌘Z / Ctrl+Z]"
+              >
+                <Undo2 size={11} />
+                <span>{pastCount}</span>
+              </button>
+              <span className={isLight ? 'text-zinc-300' : 'text-zinc-600'}>·</span>
+              <button
+                type="button"
+                onClick={() => redo()}
+                disabled={futureCount === 0}
+                className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent ${
+                  isLight
+                    ? 'text-zinc-700 hover:bg-zinc-100 disabled:text-zinc-400'
+                    : 'text-zinc-300 hover:bg-white/8 disabled:text-zinc-600'
+                }`}
+                title="Redo [⌘⇧Z / Ctrl+Y]"
+              >
+                <Redo2 size={11} />
+                <span>{futureCount}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

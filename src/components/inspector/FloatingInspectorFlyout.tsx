@@ -111,6 +111,9 @@ export function FloatingInspectorFlyout({
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-floating-flyout="material-channel"]')) {
+          return;
+        }
         e.stopPropagation();
         onClose();
       }
@@ -128,10 +131,10 @@ export function FloatingInspectorFlyout({
 
   return createPortal(
     <>
-      {/* Soft backdrop only on narrow/mobile screens */}
+      {/* Backdrop only on narrow/mobile screens */}
       {pos.isNarrowViewport && (
         <div
-          className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
           style={{ zIndex: zIndex - 1 }}
           onClick={onClose}
         />
@@ -141,27 +144,48 @@ export function FloatingInspectorFlyout({
         role="dialog"
         aria-label={title}
         data-floating-flyout={testId || 'inspector'}
-        style={{
-          position: 'fixed',
-          top: pos.top,
-          right: pos.right,
-          width: clampedWidth,
-          maxHeight: pos.maxHeight,
-          zIndex,
-        }}
+        style={
+          pos.isNarrowViewport
+            ? {
+                position: 'fixed',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                maxHeight: '86vh',
+                zIndex,
+              }
+            : {
+                position: 'fixed',
+                top: pos.top,
+                right: pos.right,
+                width: clampedWidth,
+                maxHeight: pos.maxHeight,
+                zIndex,
+              }
+        }
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
         className={cn(
-          'rounded-xl border flex flex-col overflow-hidden backdrop-blur-xl pointer-events-auto ui-panel no-pointer-miss animate-in fade-in slide-in-from-right-2 duration-150',
+          'border flex flex-col overflow-hidden backdrop-blur-xl pointer-events-auto ui-panel no-pointer-miss duration-150',
+          pos.isNarrowViewport
+            ? 'rounded-t-3xl border-b-0 animate-in fade-in slide-in-from-bottom-4 pb-[env(safe-area-inset-bottom)]'
+            : 'rounded-xl animate-in fade-in slide-in-from-right-2',
           isLight
-            ? 'bg-white/95 border-zinc-200 text-zinc-900 shadow-[0_18px_48px_rgba(15,23,42,0.16)]'
-            : 'bg-[#141418]/96 border-white/[0.12] text-zinc-100 shadow-[0_20px_56px_rgba(0,0,0,0.68)]'
+            ? 'bg-white/98 border-zinc-200 text-zinc-900 shadow-[0_18px_48px_rgba(15,23,42,0.18)]'
+            : 'bg-[#141418]/98 border-white/[0.12] text-zinc-100 shadow-[0_20px_56px_rgba(0,0,0,0.72)]'
         )}
       >
+        {/* Drag handle affordance on mobile bottom sheet */}
+        {pos.isNarrowViewport && (
+          <div className="pt-2.5 pb-0.5 flex justify-center shrink-0">
+            <div className={cn('w-10 h-1.5 rounded-full', isLight ? 'bg-zinc-300' : 'bg-zinc-600/70')} />
+          </div>
+        )}
+
         {/* Crisp single-row header */}
         <div
           className={cn(
-            'px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0',
+            'px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0',
             isLight ? 'border-zinc-200/80 bg-zinc-50/90' : 'border-white/[0.08] bg-[#18181d]/90'
           )}
         >
@@ -182,12 +206,13 @@ export function FloatingInspectorFlyout({
             type="button"
             onClick={onClose}
             className={cn(
-              'p-1.5 rounded-lg transition-colors cursor-pointer shrink-0',
+              'min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0',
               isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
             )}
             title="Close panel (Esc)"
+            aria-label="Close panel"
           >
-            <X size={14} />
+            <X size={16} />
           </button>
         </div>
 

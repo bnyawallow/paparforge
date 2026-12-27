@@ -249,6 +249,11 @@ export interface ProjectSettings {
   worldGroundOffset?: number;
   worldShowGrid?: boolean;
   worldLightEstimation?: boolean;
+  worldRoomRadius?: number;
+  worldShowBeacons?: boolean;
+  worldShowHorizonBand?: boolean;
+  worldShowHeightPoles?: boolean;
+  worldCompassOffsetDeg?: number;
   surfaceOrientation?: 'horizontal' | 'vertical' | 'any';
   surfaceType?: 'floor' | 'table' | 'wall' | 'any';
   surfacePlacementMethod?: 'tap' | 'reticle' | 'instant';
@@ -271,6 +276,7 @@ export interface ProjectSettings {
   faceMeshTextureUrl?: string;
   faceOccluderType?: 'sparkarRealistic' | 'robbieRealistic' | 'default' | 'none';
   faceOccluderModelUrl?: string;
+  faceFitScale?: number;
   faceHeadModel?: 'facecap' | 'classicScan';
   faceSkinTone?: string;
   faceSkinRoughness?: number;
@@ -280,9 +286,18 @@ export interface ProjectSettings {
   faceExpressions?: Record<string, number>;
   facePoseOffset?: [number, number, number];
   facePaintTextureUrl?: string;
+  facePaintOpacity?: number;
   facePaintMirrored?: boolean;
   facePaintColor?: string;
   facePaintBrushSize?: number;
+  faceMaskId?: string;
+  faceMaskName?: string;
+  faceMaskTextureUrl?: string;
+  faceMaskOpacity?: number;
+  faceBeautyId?: string;
+  faceBeautyName?: string;
+  faceBeautyTextureUrl?: string;
+  faceBeautyOpacity?: number;
   faceOccluderXray?: boolean;
   showTrackerTextureInApp?: boolean;
   showTargetTextureOverlay3D?: boolean;
@@ -401,11 +416,24 @@ export interface GlobalLoadingState {
   canDismiss?: boolean;
 }
 
+export type ViewportNavMode = 'trackpad' | 'mouse' | 'fly';
+
+export interface PreviewEngineStatus {
+  mode: 'camera' | 'camera-overlay' | 'simulator';
+  state: 'idle' | 'starting' | 'retrying' | 'searching' | 'ready' | 'detected' | 'lost' | 'simulated' | 'fallback' | 'error';
+  label: string;
+}
+
+export type FaceOverlayLayerType = 'mask' | 'beauty' | 'paint';
+
 export interface EditorState {
   objects: Record<string, SceneObject>;
   rootObjects: string[];
   selectedObjectId: string | null;
   selectedObjectIds: string[];
+  selectedFaceOverlay: FaceOverlayLayerType | null;
+  selectFaceOverlay: (layer: FaceOverlayLayerType | null) => void;
+  clearFaceOverlay: (layer: FaceOverlayLayerType) => void;
   isMultiSelectMode: boolean;
   setMultiSelectMode: (enabled: boolean) => void;
   toggleMultiSelectMode: () => void;
@@ -420,6 +448,8 @@ export interface EditorState {
   transformMode: 'translate' | 'rotate' | 'scale';
   transformSpace: 'local' | 'world';
   transformGizmoEnabled: boolean;
+  viewportNavMode: ViewportNavMode;
+  setViewportNavMode: (mode: ViewportNavMode) => void;
   activeTransformAxis: string | null;
   setActiveTransformAxis: (axis: string | null) => void;
   lockedAxes: { x: boolean; y: boolean; z: boolean };
@@ -442,6 +472,9 @@ export interface EditorState {
   toasts: { id: string; message: string; level?: 'info' | 'success' | 'warning' | 'error'; timestamp?: number; source?: string }[];
   messageLog: { id: string; message: string; level: 'info' | 'success' | 'warning' | 'error'; timestamp: number; source?: string; count: number }[];
   unreadAlertCount: number;
+  previewEngineStatus: PreviewEngineStatus;
+  setPreviewEngineStatus: (patch: Partial<PreviewEngineStatus>) => void;
+  appendLogMessage: (message: string, level?: 'info' | 'success' | 'warning' | 'error', source?: string) => void;
   markAlertsRead: () => void;
   clearMessageLog: () => void;
   uniformScaleLocked: boolean;
@@ -607,8 +640,10 @@ export interface EditorState {
     cameraPosition?: [number, number, number];
     cameraTarget?: [number, number, number];
     targetType?: 'image' | 'face' | 'surface' | 'world';
+    thumbnail?: string;
   }>;
   updateSceneCamera: (sceneId: string, position: [number, number, number], target: [number, number, number]) => void;
+  updateSceneThumbnail: (sceneId: string, thumbnailDataUrl: string) => void;
   createScene: (name: string, trackingMode?: 'image' | 'face' | 'surface' | 'world', targetMode?: 'single' | 'multi', physicalWidth?: number) => void;
   loadScene: (sceneId: string) => void;
   clearScene: () => void;
@@ -670,11 +705,12 @@ export interface EditorState {
   deleteProject: (projectId: string) => void;
   duplicateProject: (projectId: string) => void;
   saveCurrentProject: () => void;
-  updateProjectThumbnail: (projectId: string, thumbnailDataUrl: string) => void;
+  updateProjectThumbnail: (projectId: string, thumbnailDataUrl: string, sceneId?: string) => void;
   renameProject: (projectId: string, newName: string) => void;
   togglePublishStatus: (projectId: string, enabled: boolean) => Promise<boolean>;
   importProject: (projectJson: string) => string | null;
   syncProjectsWithServer: () => Promise<void>;
+  upgradeAllProjects: () => Promise<{ localUpgraded: number; serverUpgraded: number; total: number; schemaVersion: number }>;
 
   addObject: (obj: SceneObject, parentId?: string) => void;
   removeObject: (id: string) => void;

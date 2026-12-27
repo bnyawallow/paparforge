@@ -153,27 +153,30 @@ export function Toolbar() {
   return (
     <>
       <header
-        className={`h-12 border-b flex items-center justify-between px-2.5 sm:px-3.5 shrink-0 relative z-30 select-none w-full ${
+        className={`h-[52px] sm:h-12 border-b flex items-center justify-between gap-2 px-2 sm:px-3.5 shrink-0 relative z-30 select-none w-full ${
           t.isLight
             ? 'bg-white border-zinc-200 text-zinc-900'
             : 'bg-[#111114] border-white/[0.08] text-zinc-100'
         }`}
       >
         {/* LEFT: Brand, Projects & Editable Project Name */}
-        <div className="flex items-center gap-2 shrink-0 min-w-0">
-          <PapARForgeLogo size="sm" />
-          <div className={`h-4 w-px ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink min-w-0">
+          <div className="hidden sm:flex items-center shrink-0">
+            <PapARForgeLogo size="sm" />
+          </div>
+          <div className={`hidden sm:block h-4 w-px ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
           <button
             onClick={() => useEditorStore.getState().closeProject()}
-            className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
+            className={`min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 px-2 py-1 rounded-lg sm:rounded-md text-[11px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
             title="Back to Projects"
+            aria-label="Back to Projects"
           >
-            <FolderOpen size={13} className="text-zinc-400" />
-            <span className="hidden md:inline">Projects</span>
+            <FolderOpen size={15} className="text-zinc-400" />
+            <span className="hidden md:inline whitespace-nowrap">Projects</span>
           </button>
 
           {isEditingName ? (
-            <div className="flex items-center gap-1 border border-indigo-500/60 bg-white/[0.04] px-2 py-0.5 rounded-md">
+            <div className={`flex items-center gap-1 border px-2 py-0.5 rounded-md ${t.isLight ? 'border-[#1D4ED8] bg-[#EFF6FF]' : 'border-[#3B82F6]/60 bg-white/[0.04]'}`}>
               <input
                 type="text"
                 value={tempProjectName}
@@ -206,7 +209,7 @@ export function Toolbar() {
               }`}
               title={isPreviewMode ? settings.projectName : 'Rename project'}
             >
-              <span className="text-xs font-semibold tracking-tight truncate max-w-[90px] sm:max-w-[160px]">
+              <span className="text-xs font-semibold tracking-tight truncate max-w-[105px] sm:max-w-[160px]">
                 {settings.projectName}
               </span>
               {!isPreviewMode && (
@@ -233,7 +236,7 @@ export function Toolbar() {
                 className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
                 title="Open 3D & Face Asset Library"
               >
-                <Layers size={13} className="text-indigo-400" />
+                <Layers size={13} className={t.brandIcon} />
                 <span>Assets</span>
               </button>
 
@@ -242,11 +245,11 @@ export function Toolbar() {
                 className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${subtleBtn}`}
                 title="View locked tracking type or create a new scene with another tracking mode"
               >
-                <Lock size={11} className="text-indigo-400" />
+                <Lock size={11} className={t.brandIcon} />
                 <span>{trackingLabel} AR</span>
               </button>
 
-              <div className={`h-4 w-px mx-1 ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
+              <div className={`h-4 w-px mx-1 ${t.isLight ? 'bg-[#CBD5E1]' : 'bg-white/10'}`} />
 
               <SnapToGridMenu />
               <AlignmentMenu />
@@ -302,34 +305,36 @@ export function Toolbar() {
             <button
               id="toolbar-mode-editor-btn"
               onClick={() => setPreviewMode(false)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`min-h-[34px] sm:min-h-0 flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 !isPreviewMode
-                  ? 'bg-indigo-600 text-white'
+                  ? t.brandBtn
                   : t.isLight
-                  ? 'text-zinc-600 hover:text-zinc-900'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'text-[#475569] hover:text-[#0F172A]'
+                  : 'text-[#94A3B8] hover:text-white'
               }`}
+              aria-label="Edit mode"
             >
-              <Edit3 size={12} />
-              <span>Edit</span>
+              <Edit3 size={13} />
+              <span className="hidden sm:inline">Edit</span>
             </button>
             <button
               id="toolbar-mode-preview-btn"
               onClick={() => setPreviewMode(true)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`min-h-[34px] sm:min-h-0 flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 isPreviewMode
                   ? 'bg-emerald-600 text-white'
                   : t.isLight
                   ? 'text-zinc-600 hover:text-zinc-900'
                   : 'text-zinc-400 hover:text-white'
               }`}
+              aria-label="AR Preview mode"
             >
-              <Camera size={12} />
-              <span>Preview</span>
+              <Camera size={13} />
+              <span className="hidden sm:inline">Preview</span>
             </button>
           </div>
 
-          {/* Theme Toggle (Dark / Light) */}
+          {/* Theme Toggle (Dark / Light) — desktop inline, mobile inside menu */}
           <button
             type="button"
             onClick={() => {
@@ -337,7 +342,7 @@ export function Toolbar() {
               toggleEditorTheme();
               addToast(`Switched to ${nextTheme === 'dark' ? 'Dark' : 'Light'} theme`, 'info', 'Theme');
             }}
-            className={`p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
+            className={`hidden sm:flex p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${subtleBtn}`}
             title={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme (Alt+Shift+T)`}
             aria-label={`Switch to ${editorTheme === 'dark' ? 'Light' : 'Dark'} theme`}
           >
@@ -353,7 +358,7 @@ export function Toolbar() {
               }
             }}
             disabled={!hasUnsavedChanges}
-            className={`p-1.5 rounded-md border transition-colors shrink-0 ${
+            className={`min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg sm:rounded-md flex items-center justify-center border transition-colors shrink-0 ${
               hasUnsavedChanges
                 ? (t.isLight
                     ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-700 cursor-pointer'
@@ -361,34 +366,34 @@ export function Toolbar() {
                 : 'border-transparent text-zinc-500 cursor-not-allowed'
             }`}
             title={hasUnsavedChanges ? 'Save changes' : 'All changes saved'}
+            aria-label={hasUnsavedChanges ? 'Save changes' : 'All changes saved'}
           >
-            {hasUnsavedChanges ? <Save size={14} /> : <Check size={14} className="text-emerald-500" />}
+            {hasUnsavedChanges ? <Save size={15} /> : <Check size={15} className="text-emerald-500" />}
           </button>
 
-          {/* Unified Publish & AR Studio CTA */}
+          {/* Unified Publish & AR Studio CTA (desktop/tablet; mobile uses primary bottom bar slot) */}
           <button
             onClick={() => setShowPublish(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+            className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${t.brandBtn}`}
             title="Publish live link, test on phone via QR, or export 3D bundles"
           >
             <Globe size={13} />
-            <span className="hidden sm:inline">Publish & AR</span>
-            <span className="sm:hidden">Publish</span>
+            <span>Publish &amp; AR</span>
           </button>
 
           {/* Compact Overflow Menu for Secondary Tools */}
           <div className="relative" ref={moreMenuRef}>
             <button
               onClick={() => setShowMoreMenu((v) => !v)}
-              className={`p-1.5 rounded-md border transition-colors cursor-pointer ${subtleBtn}`}
+              className={`min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg sm:rounded-md flex items-center justify-center border transition-colors cursor-pointer ${subtleBtn}`}
               title="More workspace tools"
               aria-label="More workspace tools"
             >
-              <MoreHorizontal size={15} />
+              <MoreHorizontal size={16} />
             </button>
             {showMoreMenu && (
               <div
-                className={`absolute right-0 top-full mt-1.5 w-52 rounded-xl border p-1.5 shadow-2xl z-50 text-[11px] space-y-0.5 ${
+                className={`absolute right-0 top-full mt-1.5 w-56 rounded-xl border p-1.5 shadow-2xl z-50 text-xs sm:text-[11px] space-y-0.5 ${
                   t.isLight
                     ? 'bg-white border-zinc-200 text-zinc-800'
                     : 'bg-[#141418] border-white/12 text-zinc-200'
@@ -397,11 +402,41 @@ export function Toolbar() {
                 <button
                   onClick={() => {
                     setShowMoreMenu(false);
+                    setShowPublish(true);
+                  }}
+                  className={`w-full flex sm:hidden items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
+                >
+                  <Globe size={14} className="text-blue-500" />
+                  <span>Publish &amp; Test AR</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowVersions(true);
+                  }}
+                  className={`w-full flex lg:hidden items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
+                >
+                  <History size={14} />
+                  <span>Version History</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setIsUIOptimizerOpen(true);
+                  }}
+                  className={`w-full flex lg:hidden items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
+                >
+                  <Gauge size={14} />
+                  <span>Optimize Viewport</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
                     setShowTrackingMode(true);
                   }}
-                  className="w-full flex lg:hidden items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex lg:hidden items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  <Lock size={13} />
+                  <Lock size={14} />
                   <span>Scene Tracking ({trackingLabel} AR)</span>
                 </button>
                 <button
@@ -409,9 +444,9 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     optimizeAllSceneMeshesForMobile();
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  <Smartphone size={13} />
+                  <Smartphone size={14} />
                   <span>Optimize Meshes for Mobile</span>
                 </button>
                 <button
@@ -419,9 +454,9 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     setIsShortcutsModalOpen(true);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`hidden sm:flex w-full items-center gap-2.5 px-2.5 py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  <Keyboard size={13} />
+                  <Keyboard size={14} />
                   <span>Keyboard Shortcuts</span>
                 </button>
                 <button
@@ -429,20 +464,20 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     setIsOnboardingModalOpen(true);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  <BookOpen size={13} />
+                  <BookOpen size={14} />
                   <span>Getting Started Guide</span>
                 </button>
-                <div className="h-px bg-white/10 my-1" />
+                <div className={`h-px my-1 ${t.isLight ? 'bg-zinc-200' : 'bg-white/10'}`} />
                 <button
                   onClick={() => {
                     setShowMoreMenu(false);
                     toggleEditorTheme();
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  {editorTheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+                  {editorTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
                   <span>{editorTheme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
                 </button>
                 <button
@@ -450,9 +485,9 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     toggleFullscreen();
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  {isFullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
+                  {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
                   <span>{isFullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
                 </button>
                 <button
@@ -460,9 +495,9 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     setShowSettings(true);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer text-left"
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg cursor-pointer text-left ${t.isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/[0.06]'}`}
                 >
-                  <Settings size={13} />
+                  <Settings size={14} />
                   <span>Project Settings</span>
                 </button>
                 {user?.role === 'admin' && (
@@ -471,9 +506,9 @@ export function Toolbar() {
                       setShowMoreMenu(false);
                       navigate('/admin');
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-purple-500/15 text-purple-300 cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg hover:bg-purple-500/15 text-purple-500 dark:text-purple-300 cursor-pointer text-left"
                   >
-                    <ShieldAlert size={13} />
+                    <ShieldAlert size={14} />
                     <span>Admin Dashboard</span>
                   </button>
                 )}
@@ -482,9 +517,9 @@ export function Toolbar() {
                     setShowMoreMenu(false);
                     logout();
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-red-500/15 text-red-400 cursor-pointer text-left"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg hover:bg-red-500/15 text-red-500 cursor-pointer text-left"
                 >
-                  <LogOut size={13} />
+                  <LogOut size={14} />
                   <span>Sign Out</span>
                 </button>
               </div>

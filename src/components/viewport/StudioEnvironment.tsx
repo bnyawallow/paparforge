@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useEditorStore } from '../../store/useEditorStore';
+import { isFaceTrackingMode } from '../../lib/face/faceLandmarks';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldPosition;
@@ -162,38 +163,38 @@ export function StudioCameraSync() {
 export function getStudioThemeDefaults(editorTheme: 'dark' | 'light') {
   if (editorTheme === 'light') {
     return {
-      topColor: '#cfd8e8',
-      horizonColor: '#f1f4f9',
-      bottomColor: '#e2e7f0',
+      topColor: '#c9d6e8',
+      horizonColor: '#eef2f7',
+      bottomColor: '#dfe6f0',
       solidColor: '#eaeff6',
       fogColor: '#eef2f7',
-      groundInner: '#f7f9fc',
-      groundOuter: '#e3e8f1',
+      groundInner: '#f8fafc',
+      groundOuter: '#e2e8f2',
       minorGrid: '#94a3b8',
-      majorGrid: '#64748b',
-      axisX: '#ef4444',
-      axisY: '#10b981',
-      glowStrength: 0.06,
+      majorGrid: '#475569',
+      axisX: '#dc2626',
+      axisY: '#059669',
+      glowStrength: 0.05,
       matteOpacity: 0.72,
       minorGridOpacity: 0.28,
-      majorGridOpacity: 0.48,
+      majorGridOpacity: 0.46,
     };
   }
   return {
-    topColor: '#0e131d',
-    horizonColor: '#1f2636',
-    bottomColor: '#111621',
-    solidColor: '#161b26',
-    fogColor: '#1b2230',
-    groundInner: '#212838',
-    groundOuter: '#141925',
-    minorGrid: '#64748b',
+    topColor: '#0b0f17',
+    horizonColor: '#172033',
+    bottomColor: '#0e1420',
+    solidColor: '#111622',
+    fogColor: '#151d2e',
+    groundInner: '#1b2436',
+    groundOuter: '#0f1522',
+    minorGrid: '#475569',
     majorGrid: '#94a3b8',
     axisX: '#f87171',
     axisY: '#34d399',
-    glowStrength: 0.08,
+    glowStrength: 0.07,
     matteOpacity: 0.65,
-    minorGridOpacity: 0.2,
+    minorGridOpacity: 0.22,
     majorGridOpacity: 0.36,
   };
 }
@@ -216,10 +217,16 @@ export function StudioEnvironment() {
   const fogColor = settings.sceneFogColor || (bgMode === 'solid' ? solidColor : horizonColor);
   const fogDensity = settings.sceneFogDensity ?? 0.012;
 
+  const scenes = useEditorStore((s) => s.scenes);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
+  const objects = useEditorStore((s) => s.objects);
+  const activeSceneTargetType = activeSceneId ? scenes[activeSceneId]?.targetType : null;
+  const isFaceMode = isFaceTrackingMode(settings, objects, activeSceneTargetType);
+
   const groundStyle = settings.sceneGroundStyle || 'studio';
-  const showGroundDisc = !isPreviewMode && settings.trackingMode !== 'face' && (groundStyle === 'studio' || groundStyle === 'matte');
+  const showGroundDisc = !isPreviewMode && !isFaceMode && (groundStyle === 'studio' || groundStyle === 'matte');
   const gridEnabled = settings.sceneGridVisible ?? true;
-  const showGrid = !isPreviewMode && settings.trackingMode !== 'face' && gridEnabled && (groundStyle === 'studio' || groundStyle === 'grid');
+  const showGrid = !isPreviewMode && !isFaceMode && gridEnabled && (groundStyle === 'studio' || groundStyle === 'grid');
   const gridOpacityMultiplier = settings.sceneGridOpacity ?? 0.85;
   const groundInner = settings.sceneGroundColor || defaults.groundInner;
   const groundOuter = settings.sceneGroundColor || defaults.groundOuter;

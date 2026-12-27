@@ -1,3 +1,6 @@
+import { useAuthStore } from '../store/useAuthStore';
+import { migrateProjectData, PROJECT_SCHEMA_VERSION } from '../lib/projects/projectMigration';
+
 export interface ProjectData {
   objects: Record<string, any>;
   rootObjects: string[];
@@ -5,6 +8,9 @@ export interface ProjectData {
   assets: any[];
   scenes?: Record<string, any>;
   activeSceneId?: string;
+  thumbnail?: string;
+  schemaVersion?: number;
+  migratedAt?: string;
 }
 
 export class ProjectService {
@@ -83,7 +89,6 @@ export class ProjectService {
         headers: this.getHeaders()
       });
       if (response.status === 401) {
-        const { useAuthStore } = await import('../store/useAuthStore');
         useAuthStore.getState().logout();
         return [];
       }
@@ -109,7 +114,6 @@ export class ProjectService {
         headers: this.getHeaders()
       });
       if (response.status === 401) {
-        const { useAuthStore } = await import('../store/useAuthStore');
         useAuthStore.getState().logout();
         return null;
       }
@@ -133,16 +137,16 @@ export class ProjectService {
 
     let lastError: any = null;
     let isUnauthorized = false;
+    const normalizedData = migrateProjectData(projectData, name).data;
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const response = await fetch('/api/projects', {
           method: 'POST',
           headers: this.getHeaders(),
-          body: JSON.stringify({ id, name, data: projectData })
+          body: JSON.stringify({ id, name, data: normalizedData })
         });
         if (response.status === 401) {
           isUnauthorized = true;
-          const { useAuthStore } = await import('../store/useAuthStore');
           useAuthStore.getState().logout();
           this.clearPendingSync(id);
           return false;
@@ -184,7 +188,6 @@ export class ProjectService {
         headers: this.getHeaders()
       });
       if (response.status === 401) {
-        const { useAuthStore } = await import('../store/useAuthStore');
         useAuthStore.getState().logout();
         return false;
       }
@@ -252,12 +255,20 @@ export class ProjectService {
             // Save to local storage
             localStorage.setItem(`ar_forge_project_${serverProj.id}`, JSON.stringify(fullServerData.data));
             
+            const activeSceneId = fullServerData.data?.activeSceneId;
+            const resolvedThumbnail =
+              fullServerData.data?.thumbnail ||
+              (activeSceneId ? fullServerData.data?.scenes?.[activeSceneId]?.thumbnail : undefined) ||
+              (localProj as any)?.thumbnail ||
+              undefined;
+
             // Update or add in local list
             const localMeta = {
               id: serverProj.id,
               name: serverProj.name,
               createdAt: serverProj.created_at ? new Date(serverProj.created_at).getTime() : Date.now(),
-              updatedAt: serverProj.updated_at ? new Date(serverProj.updated_at).getTime() : Date.now()
+              updatedAt: serverProj.updated_at ? new Date(serverProj.updated_at).getTime() : Date.now(),
+              ...(resolvedThumbnail ? { thumbnail: resolvedThumbnail } : {})
             };
 
             const index = updatedLocalList.findIndex((p: any) => p.id === serverProj.id);
@@ -278,5 +289,63 @@ export class ProjectService {
     } catch (error) {
       console.warn('Error synchronizing projects with server:', error);
     }
+  }
+
+  /**
+   * Batch upgrades all existing localStorage projects and (when authenticated)
+   * invokes the server batch migration endpoint for SQLite projects.
+   */
+  static async migrateAllProjects(keyPrefix = ''): Promise<{ localUpgraded: number; serverUpgraded: number; total: number; schemaVersion: number }> {
+    let localUpgraded = 0;
+    let serverUpgraded = 0;
+    let total = 0;
+
+    try {
+      const listKey = `${keyPrefix}ar_forge_project_list`;
+      const localListStr = localStorage.getItem(listKey);
+      const localProjects: any[] = localListStr ? JSON.parse(localListStr) : [];
+      total = localProjects.length;
+
+      for (const proj of localProjects) {
+        const key = `${keyPrefix}ar_forge_project_${proj.id}`;
+        const rawStr = localStorage.getItem(key);
+        if (!rawStr) continue;
+        try {
+          const parsed = JSON.parse(rawStr);
+          const result = migrateProjectData(parsed, proj.name);
+          if (result.changed) {
+            localStorage.setItem(key, JSON.stringify(result.data));
+            localUpgraded++;
+          }
+        } catch (err) {
+          console.warn(`Local migration skipped for ${proj.id}:`, err);
+        }
+      }
+    } catch (err) {
+      console.warn('Local project batch migration failed:', err);
+    }
+
+    if (this.isUserLoggedIn()) {
+      try {
+        const res = await fetch('/api/projects/migrate-all', {
+          method: 'POST',
+          headers: this.getHeaders(),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          serverUpgraded = Number(json.upgraded || 0);
+          total = Math.max(total, Number(json.total || 0));
+        }
+      } catch (err) {
+        console.warn('Server batch migration failed:', err);
+      }
+    }
+
+    return {
+      localUpgraded,
+      serverUpgraded,
+      total,
+      schemaVersion: PROJECT_SCHEMA_VERSION,
+    };
   }
 }

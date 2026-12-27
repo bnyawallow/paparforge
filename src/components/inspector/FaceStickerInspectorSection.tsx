@@ -3,6 +3,7 @@ import { Sparkles, Maximize2, Layers, Crosshair } from 'lucide-react';
 import { FaceAnchorId, SceneObject } from '../../types';
 import { useEditorStore } from '../../store/useEditorStore';
 import { FACE_LANDMARK_LIST, STUDIO_HEAD_WIDTH_METERS } from '../../lib/face/faceLandmarks';
+import { FACE_EXPRESSION_TRIGGERS, FaceExpressionTrigger } from '../../lib/face/faceExpressionTrigger';
 
 interface FaceStickerInspectorSectionProps {
   obj: SceneObject;
@@ -47,14 +48,20 @@ export const FaceStickerInspectorSection: React.FC<FaceStickerInspectorSectionPr
   const autoScaleSelectedToHead = useEditorStore((state) => state.autoScaleSelectedToHead);
   const updateObject = useEditorStore((state) => state.updateObject);
 
+  const isSculptedOrFx =
+    Boolean(obj.properties?.faceWearableKind) ||
+    Boolean(obj.properties?.faceEffectKind);
+
   const isRelevant =
     trackingMode === 'face' ||
     Boolean(obj.properties?.faceAnchor) ||
-    Boolean(obj.properties?.stickerMode);
+    Boolean(obj.properties?.stickerMode) ||
+    isSculptedOrFx;
 
   if (!isRelevant) return null;
 
   const activeAnchor = (obj.properties?.faceAnchor || 'head') as FaceAnchorId;
+  const activeTrigger = (obj.properties?.faceExpressionTrigger || 'always') as FaceExpressionTrigger;
   const stickerMode = (obj.properties?.stickerMode || '2d-decal') as '2d-decal' | '3d-hybrid';
   const stickerDepthMm = Math.round((obj.properties?.stickerDepth ?? 0.008) * 1000);
   const rimColor = obj.properties?.rimColor || '#a855f7';
@@ -115,6 +122,37 @@ export const FaceStickerInspectorSection: React.FC<FaceStickerInspectorSectionPr
           })}
         </div>
       </div>
+
+      {/* Expression-Reactive Trigger */}
+      {isSculptedOrFx && (
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+          <label className="text-[10px] font-semibold text-gray-300 flex items-center justify-between">
+            <span>Expression Trigger</span>
+            <span className="text-[9px] font-mono text-blue-300/80 uppercase">
+              {FACE_EXPRESSION_TRIGGERS.find((t) => t.id === activeTrigger)?.shortLabel || 'Always'}
+            </span>
+          </label>
+          <div className="grid grid-cols-5 gap-1">
+            {FACE_EXPRESSION_TRIGGERS.map((trig) => (
+              <button
+                key={trig.id}
+                type="button"
+                onClick={() => onChangeProp('faceExpressionTrigger', trig.id)}
+                className={`py-1 rounded-md border text-[9px] font-semibold transition-colors cursor-pointer ${
+                  activeTrigger === trig.id
+                    ? 'bg-blue-600/40 border-blue-400 text-white'
+                    : 'bg-[#121218] border-white/10 text-gray-400 hover:text-white'
+                }`}
+              >
+                {trig.shortLabel}
+              </button>
+            ))}
+          </div>
+          <p className="text-[9px] text-gray-400 leading-snug">
+            Test live triggers using the Expressions &amp; Pose sliders in Face Studio.
+          </p>
+        </div>
+      )}
 
       {/* 2D Decal vs 3D Hybrid Mode Toggle */}
       <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">

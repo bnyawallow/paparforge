@@ -15,6 +15,7 @@ import {
   Hand, 
   Info,
   Globe,
+  Compass,
   Scan,
   Ruler,
   RefreshCw,
@@ -532,37 +533,37 @@ export function ViewerLayout() {
 
             {/* INTERACTION TOOLBAR: Swaps based on mode */}
             <div className="w-full bg-neutral-950/90 border border-white/10 rounded-2xl p-3 flex items-center justify-around shadow-2xl backdrop-blur-md">
-              {(projectType === 'surface' || projectType === 'world') && (
+              {projectType === 'surface' && (
                 <div className="w-full flex items-center justify-between gap-2 px-1">
                   {/* 1:1 True Scale Indicator & Toggle */}
                   <button
                     onClick={() => setIsRealScale(!isRealScale)}
                     className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
-                      isRealScale ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'
+                      isRealScale ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35' : 'bg-white/5 text-slate-400 hover:bg-white/10'
                     }`}
                     title="Real-World 1:1 Physical Scale"
                   >
                     <span className="text-[10px] font-mono font-extrabold text-emerald-400 tabular-nums">100%</span>
-                    <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">1:1 Scale</span>
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">1:1 Scale</span>
                   </button>
 
                   {/* Ground Contact Shadow Toggle */}
                   <button
                     onClick={handleToggleShadow}
                     className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
-                      shadowEnabled ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'
+                      shadowEnabled ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-white/5 text-slate-400 hover:bg-white/10'
                     }`}
                     title="Toggle Ground Contact Shadow"
                   >
                     <Sun size={14} className={shadowEnabled ? 'text-amber-400' : ''} />
-                    <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">Shadow</span>
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Shadow</span>
                   </button>
 
                   {/* Prominent AR Photo Shutter Capture Button */}
                   <button
                     onClick={handleCaptureSnapshot}
-                    className="w-12 h-12 rounded-full border-4 border-white/80 bg-white/20 active:scale-90 hover:bg-white/30 flex items-center justify-center text-white shadow-2xl transition-all cursor-pointer shrink-0"
-                    title="Capture AR Photo to Device"
+                    className="w-12 h-12 rounded-full border-4 border-emerald-300/80 bg-emerald-500/20 active:scale-90 hover:bg-emerald-500/30 flex items-center justify-center text-white shadow-2xl transition-all cursor-pointer shrink-0"
+                    title="Capture Surface AR Photo"
                   >
                     <Camera size={18} className="fill-current text-white" />
                   </button>
@@ -571,22 +572,86 @@ export function ViewerLayout() {
                   <button
                     onClick={() => setShowDimensions(!showDimensions)}
                     className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
-                      showDimensions ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'
+                      showDimensions ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35' : 'bg-white/5 text-slate-400 hover:bg-white/10'
                     }`}
                     title="Toggle Real-World Metric Dimensions"
                   >
-                    <Ruler size={14} className={showDimensions ? 'text-blue-400' : ''} />
-                    <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">Dimensions</span>
+                    <Ruler size={14} className={showDimensions ? 'text-emerald-400' : ''} />
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Metrics</span>
                   </button>
 
-                  {/* Re-Anchor / Move to new surface */}
+                  {/* Re-Place on Flat Surface */}
                   <button
                     onClick={handleReanchor}
-                    className="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-all cursor-pointer"
-                    title="Pick up and re-place on a new surface"
+                    className="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-emerald-500/15 text-slate-300 hover:text-white transition-all cursor-pointer"
+                    title="Pick up and re-place flush on another surface"
                   >
                     <Scan size={14} className="text-emerald-400" />
-                    <span className="text-[7px] uppercase tracking-wider font-bold text-gray-300">Re-Place</span>
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Re-Place</span>
+                  </button>
+                </div>
+              )}
+
+              {projectType === 'world' && (
+                <div className="w-full flex items-center justify-between gap-2 px-1">
+                  {/* Origin / Horizon Lock Toggle */}
+                  <button
+                    onClick={() => setIsRealScale(!isRealScale)}
+                    className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                      isRealScale ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                    }`}
+                    title="Lock World Origin Scale"
+                  >
+                    <Globe size={14} className={isRealScale ? 'text-cyan-300' : ''} />
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Origin</span>
+                  </button>
+
+                  {/* Compass / Minimap Guides Toggle */}
+                  <button
+                    onClick={() => setShowDimensions(!showDimensions)}
+                    className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                      showDimensions ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                    }`}
+                    title="Toggle 360° Compass & Distance Guides"
+                  >
+                    <Compass size={14} className={showDimensions ? 'text-cyan-300' : ''} />
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Compass</span>
+                  </button>
+
+                  {/* Prominent World AR Photo Shutter */}
+                  <button
+                    onClick={handleCaptureSnapshot}
+                    className="w-12 h-12 rounded-full border-4 border-cyan-300/80 bg-cyan-500/20 active:scale-90 hover:bg-cyan-500/30 flex items-center justify-center text-white shadow-2xl transition-all cursor-pointer shrink-0"
+                    title="Capture 360° World AR Photo"
+                  >
+                    <Camera size={18} className="fill-current text-white" />
+                  </button>
+
+                  {/* Spatial Beacons / Lighting Toggle */}
+                  <button
+                    onClick={handleToggleShadow}
+                    className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                      shadowEnabled ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                    }`}
+                    title="Toggle Anchor Beacons & Grounding Guides"
+                  >
+                    <Sun size={14} className={shadowEnabled ? 'text-cyan-300' : ''} />
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Guides</span>
+                  </button>
+
+                  {/* Recenter 360° World Space */}
+                  <button
+                    onClick={() => {
+                      handleReanchor();
+                      try {
+                        iframeRef.current?.contentWindow?.postMessage({ type: 'recenterWorldOrigin' }, '*');
+                      } catch {}
+                    }}
+                    className="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-cyan-500/15 text-slate-300 hover:text-white transition-all cursor-pointer"
+                    title="Recenter 360° origin directly in front of camera"
+                  >
+                    <RefreshCw size={14} className="text-cyan-300" />
+                    <span className="text-[7px] uppercase tracking-wider font-bold text-slate-200">Recenter</span>
                   </button>
                 </div>
               )}

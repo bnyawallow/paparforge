@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
+  CheckCircle2,
   Compass,
   Grid,
   Pause,
@@ -19,6 +21,7 @@ import { DEFAULT_ART_POSTER_TEXTURE } from '../../lib/arTargetTexture';
 
 interface TrackingPreviewHUDProps {
   trackingStable: boolean;
+  trackingLost?: boolean;
   onResetTracking: () => void;
   orbitControlsRef?: React.RefObject<any>;
   canvasContainerRef?: React.RefObject<HTMLDivElement | null>;
@@ -30,6 +33,7 @@ interface TrackingPreviewHUDProps {
  */
 export function TrackingPreviewHUD({
   trackingStable,
+  trackingLost = false,
   onResetTracking,
   orbitControlsRef,
   canvasContainerRef,
@@ -137,9 +141,25 @@ export function TrackingPreviewHUD({
 
         {/* Top compact Face AR status bar */}
         <div className="absolute top-12 inset-x-3 z-30 flex items-center justify-between pointer-events-auto select-none">
-          <div className="px-2.5 py-1 rounded-lg bg-zinc-950/80 border border-white/12 backdrop-blur-md flex items-center gap-1.5 text-[10px] font-medium text-white">
-            <Smile size={12} className="text-indigo-400" />
-            <span>{trackingStable ? 'Face Locked' : 'Align Face'}</span>
+          <div
+            className={`px-2.5 py-1 rounded-lg border backdrop-blur-md flex items-center gap-1.5 text-[10px] font-medium transition-colors ${
+              trackingStable
+                ? 'bg-emerald-950/75 border-emerald-500/45 text-emerald-200'
+                : trackingLost
+                  ? 'bg-amber-950/75 border-amber-500/50 text-amber-200'
+                  : 'bg-zinc-950/80 border-sky-400/35 text-sky-200'
+            }`}
+          >
+            {trackingStable ? (
+              <CheckCircle2 size={12} className="text-emerald-400" />
+            ) : trackingLost ? (
+              <AlertTriangle size={12} className="text-amber-400" />
+            ) : (
+              <Smile size={12} className="text-sky-400" />
+            )}
+            <span>
+              {trackingStable ? 'Face Detected' : trackingLost ? 'Face Lost' : 'Searching Face…'}
+            </span>
           </div>
 
           <div className="flex items-center gap-1">
@@ -180,14 +200,54 @@ export function TrackingPreviewHUD({
 
         {/* Portrait selfie framing guide brackets */}
         <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20">
-          <div className="relative w-52 h-64 rounded-[84px]">
-            <div className="absolute top-2 left-5 w-5 h-5 border-t-2 border-l-2 border-white/60 rounded-tl-xl" />
-            <div className="absolute top-2 right-5 w-5 h-5 border-t-2 border-r-2 border-white/60 rounded-tr-xl" />
-            <div className="absolute bottom-2 left-5 w-5 h-5 border-b-2 border-l-2 border-white/60 rounded-bl-xl" />
-            <div className="absolute bottom-2 right-5 w-5 h-5 border-b-2 border-r-2 border-white/60 rounded-br-xl" />
+          <div
+            className={`relative w-52 h-64 rounded-[84px] transition-opacity duration-300 ${
+              trackingStable ? 'opacity-25' : 'opacity-100'
+            }`}
+          >
+            <div
+              className={`absolute top-2 left-5 w-5 h-5 border-t-2 border-l-2 rounded-tl-xl transition-colors ${
+                trackingStable
+                  ? 'border-emerald-400/80'
+                  : trackingLost
+                    ? 'border-amber-400'
+                    : 'border-sky-300/85'
+              }`}
+            />
+            <div
+              className={`absolute top-2 right-5 w-5 h-5 border-t-2 border-r-2 rounded-tr-xl transition-colors ${
+                trackingStable
+                  ? 'border-emerald-400/80'
+                  : trackingLost
+                    ? 'border-amber-400'
+                    : 'border-sky-300/85'
+              }`}
+            />
+            <div
+              className={`absolute bottom-2 left-5 w-5 h-5 border-b-2 border-l-2 rounded-bl-xl transition-colors ${
+                trackingStable
+                  ? 'border-emerald-400/80'
+                  : trackingLost
+                    ? 'border-amber-400'
+                    : 'border-sky-300/85'
+              }`}
+            />
+            <div
+              className={`absolute bottom-2 right-5 w-5 h-5 border-b-2 border-r-2 rounded-br-xl transition-colors ${
+                trackingStable
+                  ? 'border-emerald-400/80'
+                  : trackingLost
+                    ? 'border-amber-400'
+                    : 'border-sky-300/85'
+              }`}
+            />
             {!trackingStable && (
-              <div className="absolute -bottom-7 inset-x-0 text-center text-[10px] font-medium text-white/85 drop-shadow">
-                Center your face inside the oval
+              <div
+                className={`absolute -bottom-8 inset-x-0 text-center text-[10px] font-medium drop-shadow ${
+                  trackingLost ? 'text-amber-300' : 'text-white/85'
+                }`}
+              >
+                {trackingLost ? 'Face lost — center your face inside frame' : 'Align your face inside the frame'}
               </div>
             )}
           </div>
@@ -336,24 +396,39 @@ export function TrackingPreviewHUD({
   // WORLD AR — Compass Minimap, Placement Instructions & Recenter
   // ==========================================================
   if (trackingMode === 'world') {
+    const roomRadius = settings.worldRoomRadius || 4.5;
+    const showBeacons = settings.worldShowBeacons ?? true;
     return (
       <>
         <div className="absolute top-12 inset-x-3 z-30 flex items-start justify-between pointer-events-auto select-none">
-          <div className="px-2.5 py-1 rounded-lg bg-zinc-950/82 border border-cyan-500/35 backdrop-blur-md flex items-center gap-1.5 text-[10px] font-medium text-cyan-200">
-            <Compass size={12} className="text-cyan-400" />
-            <span>{trackingStable ? 'World 6DOF Locked' : 'Mapping Space'}</span>
+          <div className="flex flex-col gap-1.5">
+            <div className="px-2.5 py-1 rounded-lg bg-[#0B0F17]/86 border border-cyan-500/40 backdrop-blur-md flex items-center gap-1.5 text-[10px] font-medium text-cyan-200">
+              <Compass size={12} className="text-cyan-400" />
+              <span>{trackingStable ? 'World 6DOF Locked' : 'Mapping 360° Space'}</span>
+            </div>
+            <div className="px-2 py-0.5 rounded-md bg-[#0B0F17]/80 border border-white/10 backdrop-blur-md flex items-center gap-2 text-[9px] font-mono tabular-nums text-slate-300">
+              <span>R {roomRadius.toFixed(1)}m</span>
+              <span className="text-slate-600">·</span>
+              <span>Eye 1.6m</span>
+              {showBeacons && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-cyan-300">Beacons</span>
+                </>
+              )}
+            </div>
           </div>
 
           {/* Live Compass Heading Minimap */}
-          <div className="w-16 h-16 rounded-full bg-zinc-950/85 border border-cyan-400/40 backdrop-blur-md relative flex items-center justify-center shadow-xl">
+          <div className="w-16 h-16 rounded-full bg-[#0B0F17]/88 border border-cyan-400/45 backdrop-blur-md relative flex items-center justify-center shadow-xl">
             <div
               className="absolute inset-1 rounded-full transition-transform duration-75"
               style={{ transform: `rotate(${-headingDeg}deg)` }}
             >
               <span className="absolute top-0 left-1/2 -translate-x-1/2 text-[8px] font-mono font-bold text-cyan-300">N</span>
-              <span className="absolute bottom-0 left-1/2 -translate-x-1/2 text-[7px] font-mono text-zinc-500">S</span>
-              <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[7px] font-mono text-zinc-500">E</span>
-              <span className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[7px] font-mono text-zinc-500">W</span>
+              <span className="absolute bottom-0 left-1/2 -translate-x-1/2 text-[7px] font-mono text-slate-500">S</span>
+              <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[7px] font-mono text-slate-500">E</span>
+              <span className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[7px] font-mono text-slate-500">W</span>
             </div>
             <div className="flex flex-col items-center">
               <div className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
@@ -364,17 +439,17 @@ export function TrackingPreviewHUD({
 
         {/* Bottom Placement Instructions & Recenter */}
         <div className="absolute bottom-20 inset-x-4 z-30 flex justify-center pointer-events-auto select-none">
-          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-zinc-950/82 border border-white/12 backdrop-blur-md text-[10px] text-zinc-200 max-w-[320px]">
+          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B0F17]/86 border border-cyan-500/25 backdrop-blur-md text-[10px] text-slate-200 max-w-[330px]">
             <span className="leading-snug">
-              Walk slowly around your space to lock 6DOF anchors. Tap floor to place.
+              Look around at eye level to calibrate 360° origin & beacons.
             </span>
             <button
               type="button"
               onClick={handleResetPlacement}
-              className="px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 font-medium cursor-pointer shrink-0 flex items-center gap-1"
+              className="px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-medium cursor-pointer shrink-0 flex items-center gap-1"
             >
               <RefreshCw size={10} />
-              <span>Reset</span>
+              <span>Recenter</span>
             </button>
           </div>
         </div>

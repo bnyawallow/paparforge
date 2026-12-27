@@ -306,6 +306,19 @@ function IconModel({ url }: { url: string }) {
   const normalized = useMemo(() => {
     if (gltfState.status !== 'ready' || !gltfState.scene) return null;
     const clone = gltfState.scene.clone(true);
+    clone.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry?.morphAttributes) {
+        const ma = mesh.geometry.morphAttributes;
+        const count = ma.position?.length ?? ma.normal?.length ?? ma.color?.length ?? 0;
+        if (count > 0 && (!mesh.morphTargetInfluences || mesh.morphTargetInfluences.length !== count)) {
+          mesh.updateMorphTargets();
+          if (!mesh.morphTargetInfluences) {
+            mesh.morphTargetInfluences = new Array(count).fill(0);
+          }
+        }
+      }
+    });
     const box = new THREE.Box3().setFromObject(clone);
     const size = new THREE.Vector3();
     box.getSize(size);

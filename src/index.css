@@ -1,42 +1,383 @@
 @import "tailwindcss";
 
-:root {
+:root,
+:root[data-theme="dark"] {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+
+  color-scheme: dark;
+  --ui-bg-canvas: #090d16;
+  --ui-bg-panel: #111827;
+  --ui-bg-elevated: #1b2436;
+  --ui-bg-input: #0b1220;
+  --ui-border: #334155;
+  --ui-border-subtle: rgba(148, 163, 184, 0.22);
+  --ui-text-primary: #f8fafc;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
+
+  --ui-brand: #3b82f6;
+  --ui-brand-hover: #60a5fa;
+  --ui-brand-text: #93c5fd;
+  --ui-brand-soft: rgba(37, 99, 235, 0.22);
+  --ui-brand-border: rgba(96, 165, 250, 0.45);
+
+  --ui-surface-accent: #34d399;
+  --ui-surface-solid: #059669;
+  --ui-world-accent: #22d3ee;
+  --ui-world-solid: #0891b2;
+  --ui-face-accent: #a5b4fc;
+  --ui-face-solid: #4f46e5;
+
+  --ui-scrollbar-track: rgba(15, 23, 42, 0.45);
+  --ui-scrollbar-thumb: rgba(148, 163, 184, 0.42);
+  --ui-scrollbar-thumb-hover: rgba(203, 213, 225, 0.65);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ui-bg-canvas: #eef2f7;
+  --ui-bg-panel: #ffffff;
+  --ui-bg-elevated: #e2e8f0;
+  --ui-bg-input: #ffffff;
+  --ui-border: #cbd5e1;
+  --ui-border-subtle: rgba(15, 23, 42, 0.14);
+  --ui-text-primary: #0f172a;
+  --ui-text-secondary: #334155;
+  --ui-text-muted: #475569;
+
+  /* Deep Cobalt / Sapphire — crisp WCAG AA+ legibility in light mode */
+  --ui-brand: #1d4ed8;
+  --ui-brand-hover: #1e40af;
+  --ui-brand-text: #1d4ed8;
+  --ui-brand-soft: #eff6ff;
+  --ui-brand-border: #93c5fd;
+
+  --ui-surface-accent: #047857;
+  --ui-surface-solid: #059669;
+  --ui-world-accent: #0e7490;
+  --ui-world-solid: #0891b2;
+  --ui-face-accent: #4338ca;
+  --ui-face-solid: #4f46e5;
+
+  --ui-scrollbar-track: rgba(148, 163, 184, 0.22);
+  --ui-scrollbar-thumb: rgba(71, 85, 105, 0.48);
+  --ui-scrollbar-thumb-hover: rgba(15, 23, 42, 0.68);
 }
 
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   letter-spacing: -0.011em;
+  background-color: var(--ui-bg-canvas);
+  color: var(--ui-text-primary);
 }
 
 code, kbd, samp, pre, .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
 }
 
-/* Modern clean scrollbar styling */
+/* ==========================================================================
+   Scoped High-Contrast Theme Compatibility Layer
+   Upgrades legacy hardcoded dark surfaces, faint borders, and dim grays across
+   panels/inspectors/toolbars/hierarchy so nothing is invisible in Light or Dark mode.
+   Wrap camera previews / video players in .theme-lock-dark to keep AR HUDs dark.
+   ========================================================================== */
+
+:root[data-theme="dark"] :is(
+  .text-\[\#555\],
+  .text-\[\#666\],
+  .text-\[\#777\],
+  .text-\[\#888\],
+  .text-\[\#555555\],
+  .text-\[\#666666\],
+  .text-\[\#777777\],
+  .text-\[\#888888\],
+  .text-gray-500,
+  .text-gray-600,
+  .text-neutral-500,
+  .text-neutral-600,
+  .text-zinc-500,
+  .text-zinc-600
+) {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] :is(
+  .text-\[\#aaa\],
+  .text-\[\#AAA\],
+  .text-gray-400,
+  .text-neutral-400,
+  .text-zinc-400
+) {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] :is(
+  .border-\[\#1C1C1C\],
+  .border-\[\#222\],
+  .border-\[\#222222\],
+  .border-\[\#232C40\],
+  .border-\[\#262626\],
+  .border-\[\#26262B\],
+  .border-\[\#2A2A2A\],
+  .border-\[\#2A2A30\],
+  .border-\[\#2A2A32\],
+  .border-\[\#2B2B2B\],
+  .border-\[\#333\],
+  .border-\[\#33333C\],
+  .border-white\/5,
+  .border-white\/10
+) {
+  border-color: #334155 !important;
+}
+
+:root[data-theme="dark"] :is(
+  .bg-\[\#0A0A0A\],
+  .bg-\[\#111\],
+  .bg-\[\#111114\],
+  .bg-\[\#121212\],
+  .bg-\[\#121214\],
+  .bg-\[\#141414\],
+  .bg-\[\#141418\]
+) {
+  background-color: #0b1220 !important;
+}
+
+:root[data-theme="dark"] :is(
+  .bg-\[\#161616\],
+  .bg-\[\#161618\],
+  .bg-\[\#17171C\],
+  .bg-\[\#181818\],
+  .bg-\[\#181820\],
+  .bg-\[\#1A1A1A\],
+  .bg-\[\#1a1a1a\],
+  .bg-\[\#1C1C1C\],
+  .bg-\[\#1C1C20\],
+  .bg-\[\#222\],
+  .bg-\[\#2A2A2A\]
+) {
+  background-color: #162032 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  .bg-\[\#0A0A0A\],
+  .bg-\[\#0d0d0f\],
+  .bg-\[\#111\],
+  .bg-\[\#111114\],
+  .bg-\[\#121212\],
+  .bg-\[\#121214\],
+  .bg-\[\#121217\]\/95,
+  .bg-\[\#141414\],
+  .bg-\[\#141418\],
+  .bg-\[\#141419\],
+  .bg-\[\#151518\],
+  .bg-\[\#161616\],
+  .bg-\[\#161618\],
+  .bg-\[\#16161c\],
+  .bg-\[\#161D2E\],
+  .bg-\[\#17171C\]\/95,
+  .bg-\[\#181818\],
+  .bg-\[\#181820\],
+  .bg-\[\#1A1A1A\],
+  .bg-\[\#1a1a1a\],
+  .bg-\[\#1C1C1C\],
+  .bg-\[\#1C1C20\],
+  .bg-\[\#222\],
+  .bg-\[\#222222\],
+  .bg-\[\#2A2A2A\],
+  .bg-\[\#09090c\],
+  .bg-\[\#0A0E15\],
+  .bg-\[\#111622\],
+  .bg-\[\#111622\]\/95,
+  .bg-zinc-950\/92,
+  .bg-neutral-900,
+  .bg-neutral-900\/60,
+  .bg-neutral-800,
+  .bg-neutral-800\/80
+):not(.theme-lock-dark *):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="bg-indigo-"]):not([class*="bg-cyan-"]):not([class*="bg-amber-"]):not([class*="bg-red-"]):not([class*="bg-purple-"]) {
+  background-color: #f1f5f9 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  .bg-\[\#0A0A0A\],
+  .bg-\[\#111114\],
+  .bg-\[\#121212\],
+  .bg-\[\#121214\],
+  .bg-\[\#141414\],
+  .bg-\[\#141418\],
+  .bg-\[\#161616\],
+  .bg-\[\#161618\],
+  .bg-\[\#181818\],
+  .bg-\[\#181820\],
+  .bg-\[\#1A1A1A\],
+  .bg-\[\#1a1a1a\],
+  .bg-\[\#1C1C1C\],
+  .bg-\[\#1C1C20\],
+  .bg-\[\#222\],
+  .bg-\[\#2A2A2A\]
+):not(.theme-lock-dark *) {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  input.bg-\[\#0A0A0A\],
+  select.bg-\[\#0A0A0A\],
+  textarea.bg-\[\#0A0A0A\],
+  input.bg-\[\#121212\],
+  select.bg-\[\#121212\],
+  textarea.bg-\[\#121212\],
+  input.bg-\[\#111\],
+  select.bg-\[\#111\],
+  input.bg-\[\#181818\],
+  select.bg-\[\#181818\],
+  input.bg-\[\#1A1A1A\],
+  select.bg-\[\#1A1A1A\],
+  input.bg-\[\#222\],
+  select.bg-\[\#222\]
+):not(.theme-lock-dark *) {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  .border-\[\#1C1C1C\],
+  .border-\[\#222\],
+  .border-\[\#222222\],
+  .border-\[\#232C40\],
+  .border-\[\#262626\],
+  .border-\[\#26262B\],
+  .border-\[\#2A2A2A\],
+  .border-\[\#2A2A30\],
+  .border-\[\#2A2A32\],
+  .border-\[\#2B2B2B\],
+  .border-\[\#333\],
+  .border-\[\#33333C\],
+  .border-neutral-700,
+  .border-neutral-800,
+  .border-white\/5,
+  .border-white\/10,
+  .border-white\/15
+):not(.theme-lock-dark *) {
+  border-color: #cbd5e1 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  .text-\[\#555\],
+  .text-\[\#666\],
+  .text-\[\#777\],
+  .text-\[\#888\],
+  .text-\[\#aaa\],
+  .text-\[\#AAA\],
+  .text-\[\#555555\],
+  .text-\[\#666666\],
+  .text-\[\#777777\],
+  .text-\[\#888888\],
+  .text-gray-400,
+  .text-gray-500,
+  .text-gray-600,
+  .text-neutral-400,
+  .text-neutral-500,
+  .text-neutral-600,
+  .text-zinc-400,
+  .text-zinc-500
+):not(.theme-lock-dark *) {
+  color: #475569 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  .text-gray-200,
+  .text-gray-300,
+  .text-neutral-200,
+  .text-neutral-300,
+  .text-slate-200,
+  .text-slate-300
+):not(.theme-lock-dark *):not(button[class*="bg-blue-600"] *):not(button[class*="bg-blue-700"] *):not(button[class*="bg-emerald-600"] *):not(button[class*="bg-red-600"] *):not(button[class*="bg-indigo-600"] *) {
+  color: #1e293b !important;
+}
+
+/* Fix hardcoded text-white inside neutral light surfaces while preserving colored primary buttons */
+:root[data-theme="light"] :not(.theme-lock-dark) :is(
+  h1.text-white,
+  h2.text-white,
+  h3.text-white,
+  h4.text-white,
+  label.text-white,
+  p.text-white,
+  div.bg-white .text-white,
+  div.bg-\[\#0A0A0A\] .text-white,
+  div.bg-\[\#111\] .text-white,
+  div.bg-\[\#121212\] .text-white,
+  div.bg-\[\#141414\] .text-white,
+  div.bg-\[\#161616\] .text-white,
+  div.bg-\[\#181818\] .text-white,
+  div.bg-\[\#1A1A1A\] .text-white,
+  div.bg-\[\#1C1C1C\] .text-white,
+  div.bg-\[\#222\] .text-white
+):not(.theme-lock-dark *):not(button[class*="bg-[#1D4ED8]"]):not(button[class*="bg-[#1E40AF]"]):not(button[class*="bg-[#2563EB]"]):not(button[class*="bg-blue-600"]):not(button[class*="bg-blue-700"]):not(button[class*="bg-emerald-600"]):not(button[class*="bg-emerald-700"]):not(button[class*="bg-red-600"]):not(button[class*="bg-indigo-600"]):not(button[class*="bg-cyan-600"]):not(button[class*="bg-amber-600"]):not(button[class*="bg-purple-600"]):not(button[class*="bg-[#059669]"]):not(button[class*="bg-[#047857]"]):not(button[class*="bg-[#0E7490]"]):not(button[class*="bg-blue-600"] *):not(button[class*="bg-blue-700"] *):not(button[class*="bg-[#1D4ED8]"] *):not(button[class*="bg-[#2563EB]"] *):not(button[class*="bg-emerald-600"] *):not(button[class*="bg-red-600"] *):not(button[class*="bg-indigo-600"] *) {
+  color: #0f172a !important;
+}
+
+/* Light-mode legible semantic accents (prevent neon pastels from vanishing on white) */
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-blue-300, .text-blue-400):not(.theme-lock-dark *) {
+  color: #1d4ed8 !important;
+}
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-emerald-300, .text-emerald-400):not(.theme-lock-dark *) {
+  color: #047857 !important;
+}
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-cyan-300, .text-cyan-400):not(.theme-lock-dark *) {
+  color: #0e7490 !important;
+}
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-amber-300, .text-amber-400):not(.theme-lock-dark *) {
+  color: #b45309 !important;
+}
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-purple-300, .text-purple-400, .text-indigo-300, .text-indigo-400):not(.theme-lock-dark *) {
+  color: #4338ca !important;
+}
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.text-red-300, .text-red-400):not(.theme-lock-dark *) {
+  color: #b91c1c !important;
+}
+
+/* Ensure crisp hover states on neutral dark buttons converted in light mode */
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.hover\:bg-\[\#222\]:hover, .hover\:bg-\[\#2A2A2A\]:hover, .hover\:bg-white\/10:hover, .hover\:bg-white\/5:hover):not(.theme-lock-dark *) {
+  background-color: #e2e8f0 !important;
+}
+
+:root[data-theme="light"] :not(.theme-lock-dark) .hover\:text-white:hover:not(.theme-lock-dark *):not(button[class*="bg-blue-"]):not(button[class*="bg-emerald-"]):not(button[class*="bg-red-"]):not(button[class*="bg-indigo-"]):not(button[class*="bg-[#1D4ED8]"]):not(button[class*="bg-[#2563EB]"]) {
+  color: #0f172a !important;
+}
+
+/* Ensure subtle white/5 or white/10 surfaces show clearly in Light mode */
+:root[data-theme="light"] :not(.theme-lock-dark) :is(.bg-white\/5, .bg-white\/10):not(.theme-lock-dark *):not(button[class*="bg-blue-"]):not(button[class*="bg-emerald-"]) {
+  background-color: #e2e8f0 !important;
+}
+
+/* Explicit dark lock inside live AR camera frames / video players */
+.theme-lock-dark {
+  color-scheme: dark;
+}
+
+/* Theme-aware clean scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--ui-scrollbar-track);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--ui-scrollbar-thumb);
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
   transition: background 0.2s ease, border-color 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
-  border-color: rgba(255, 255, 255, 0.15);
+  background: var(--ui-scrollbar-thumb-hover);
 }
 
 ::-webkit-scrollbar-corner {
@@ -46,7 +387,7 @@ code, kbd, samp, pre, .font-mono {
 /* Firefox scrollbar support */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) rgba(0, 0, 0, 0.1);
+  scrollbar-color: var(--ui-scrollbar-thumb) var(--ui-scrollbar-track);
 }
 
 /* Custom utility for hidden scrollbars when needed */

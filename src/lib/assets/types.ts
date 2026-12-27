@@ -23,6 +23,8 @@ export type FaceSubCollection =
   | 'Ears & Horns'
   | 'Earrings & Ear FX'
   | 'Makeup & Facial Hair'
+  | 'Beauty & Makeup'
+  | 'FX & Auras'
   | 'Cheek & Expression Stickers'
   | '3D Hybrid Frames & Badges';
 

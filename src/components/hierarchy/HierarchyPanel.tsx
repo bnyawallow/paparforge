@@ -50,6 +50,7 @@ import {
   X
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { getDefaultPapARThumbnail } from '../../lib/thumbnails/projectThumbnail';
 import { SceneObject } from '../../types';
 import { PREBUILT_TEMPLATES, instantiateTemplate } from '../../utils/prebuiltTemplates';
 import { useTheme } from '../../lib/theme';
@@ -526,7 +527,7 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
             className={cn(
               "shrink-0",
               isSubObjectSelected
-                ? (t.isLight ? "text-cyan-600 fill-cyan-600" : "text-cyan-400 fill-cyan-400")
+                ? (t.isLight ? "text-[#0E7490] fill-[#0E7490]" : "text-cyan-400 fill-cyan-400")
                 : (t.isLight ? "text-zinc-400" : "text-zinc-600")
             )}
           />
@@ -689,8 +690,8 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
     const isDragOver = dragOverId === id;
     const hasChildren = obj.children.length > 0;
     const isCollapsed = searchQuery ? false : (settings.collapsedHierarchyIds 
-      ? (settings.collapsedHierarchyIds[id] ?? false)
-      : false);
+      ? (settings.collapsedHierarchyIds[id] ?? true)
+      : true);
 
     const isFaceTarget = obj.type === 'imageTarget' && (obj.properties?.targetType === 'face' || (settings.trackingMode === 'face' && !obj.properties?.targetType));
     const isSurfaceTarget = obj.type === 'imageTarget' && (obj.properties?.targetType === 'surface' || (settings.trackingMode === 'surface' && !obj.properties?.targetType));
@@ -710,7 +711,7 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
     const toggleCollapse = (e: React.MouseEvent) => {
       e.stopPropagation();
       const currentCollapsed = settings.collapsedHierarchyIds || {};
-      const nextCollapsedState = !(currentCollapsed[id] ?? false);
+      const nextCollapsedState = !(currentCollapsed[id] ?? true);
       updateSettings({
         collapsedHierarchyIds: {
           ...currentCollapsed,
@@ -740,6 +741,14 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
           onClick={(e) => {
             if (isLongPressTriggeredRef.current) {
               isLongPressTriggeredRef.current = false;
+              return;
+            }
+            if (isFaceTarget) {
+              selectObject(id, false);
+              if (obj.properties?.selectedSubObjectPath) {
+                updateObject(id, { properties: { ...obj.properties, selectedSubObjectPath: null } });
+                useEditorStore.getState().setSelectedSubMesh(null);
+              }
               return;
             }
             if (obj.type === 'imageTarget') return;
@@ -1208,13 +1217,26 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
                             setIsSceneDropdownOpen(false);
                           }}
                           className={cn(
-                            "w-full text-left px-2 py-1 text-[10px] flex items-center justify-between transition-colors cursor-pointer",
+                            "w-full text-left px-2 py-1 text-[10px] flex items-center justify-between gap-2 transition-colors cursor-pointer",
                             isSelected 
                               ? (t.isLight ? "bg-blue-50 text-blue-600 font-semibold" : "bg-blue-600/20 text-blue-400 font-semibold")
                               : t.bgItemHover
                           )}
                         >
-                          <span className="truncate">{scene.name}</span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <img
+                              src={scene.thumbnail || getDefaultPapARThumbnail()}
+                              alt={scene.name}
+                              onError={(e) => {
+                                const fallback = getDefaultPapARThumbnail();
+                                if (e.currentTarget.src !== fallback) {
+                                  e.currentTarget.src = fallback;
+                                }
+                              }}
+                              className="w-8 h-[18px] rounded-[3px] object-cover border border-white/10 shrink-0 bg-[#090D16]"
+                            />
+                            <span className="truncate">{scene.name}</span>
+                          </div>
                           {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0 ml-1" />}
                         </button>
                       );
@@ -1353,42 +1375,42 @@ export function HierarchyPanel({ width, onClose, hideHeader = false }: { width?:
           if (!isCanvas && !isCanvasChild) return null;
 
           return (
-            <div className={cn("p-2 border-b flex flex-col gap-1.5 shrink-0 animate-in fade-in slide-in-from-top-1 duration-100 transition-colors duration-200", t.isLight ? 'bg-gray-50 border-gray-200' : 'bg-[#131313] border-[#2A2A2A]')}>
-              <span className="text-[9px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1 select-none">
+            <div className={cn("p-2 border-b flex flex-col gap-1.5 shrink-0 animate-in fade-in slide-in-from-top-1 duration-100 transition-colors duration-200", t.isLight ? 'bg-slate-50 border-[#D8E0EB]' : 'bg-[#111622] border-[#232C40]')}>
+              <span className={cn("text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 select-none", t.isLight ? 'text-[#0E7490]' : 'text-cyan-400')}>
                 <LayoutGrid size={11} />
                 <span>HUD Alignment & Fill Actions</span>
               </span>
               <div className="grid grid-cols-2 gap-1 text-[9px]">
                 <button
                   onClick={() => applyHUDLayoutPreset('center', selectedObjectId)}
-                  className={cn("border border-transparent py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white hover:bg-cyan-50 text-gray-700 hover:text-cyan-600 hover:border-cyan-200" : "bg-[#1C1C1C] hover:bg-cyan-600/10 hover:text-cyan-300 hover:border-cyan-500/25 text-gray-300")}
+                  className={cn("border py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white border-[#D8E0EB] hover:bg-cyan-50 text-slate-700 hover:text-[#0E7490] hover:border-cyan-300" : "bg-[#161D2E] border-transparent hover:bg-cyan-500/10 hover:text-cyan-300 hover:border-cyan-500/25 text-slate-200")}
                   title="Align items in a centered column"
                 >
-                  <AlignCenter size={10} className="text-cyan-400" />
+                  <AlignCenter size={10} className={t.isLight ? "text-[#0E7490]" : "text-cyan-400"} />
                   <span>Center Col</span>
                 </button>
                 <button
                   onClick={() => applyHUDLayoutPreset('row-spaced', selectedObjectId)}
-                  className={cn("border border-transparent py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white hover:bg-cyan-50 text-gray-700 hover:text-cyan-600 hover:border-cyan-200" : "bg-[#1C1C1C] hover:bg-cyan-600/10 hover:text-cyan-300 hover:border-cyan-500/25 text-gray-300")}
+                  className={cn("border py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white border-[#D8E0EB] hover:bg-cyan-50 text-slate-700 hover:text-[#0E7490] hover:border-cyan-300" : "bg-[#161D2E] border-transparent hover:bg-cyan-500/10 hover:text-cyan-300 hover:border-cyan-500/25 text-slate-200")}
                   title="Align items horizontally and space them out"
                 >
-                  <Columns size={10} className="text-cyan-400" />
+                  <Columns size={10} className={t.isLight ? "text-[#0E7490]" : "text-cyan-400"} />
                   <span>Row Spaced</span>
                 </button>
                 <button
                   onClick={() => applyHUDLayoutPreset('top-left', selectedObjectId)}
-                  className="bg-[#1C1C1C] hover:bg-cyan-600/10 hover:text-cyan-300 border border-transparent hover:border-cyan-500/25 py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer text-gray-300"
+                  className={cn("border py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white border-[#D8E0EB] hover:bg-cyan-50 text-slate-700 hover:text-[#0E7490] hover:border-cyan-300" : "bg-[#161D2E] border-transparent hover:bg-cyan-500/10 hover:text-cyan-300 hover:border-cyan-500/25 text-slate-200")}
                   title="Align items in top-left vertical stack"
                 >
-                  <AlignLeft size={10} className="text-cyan-400" />
+                  <AlignLeft size={10} className={t.isLight ? "text-[#0E7490]" : "text-cyan-400"} />
                   <span>Top-Left Stack</span>
                 </button>
                 <button
                   onClick={() => applyHUDLayoutPreset('fill', selectedObjectId)}
-                  className="bg-[#1C1C1C] hover:bg-cyan-600/10 hover:text-cyan-300 border border-transparent hover:border-cyan-500/25 py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer text-gray-300"
+                  className={cn("border py-1 px-1.5 rounded text-left transition-all flex items-center gap-1.5 cursor-pointer", t.isLight ? "bg-white border-[#D8E0EB] hover:bg-cyan-50 text-slate-700 hover:text-[#0E7490] hover:border-cyan-300" : "bg-[#161D2E] border-transparent hover:bg-cyan-500/10 hover:text-cyan-300 hover:border-cyan-500/25 text-slate-200")}
                   title={isCanvas ? "Stretch items horizontally to fill container width" : "Make child stretch to fill 100% width and height"}
                 >
-                  <Maximize size={10} className="text-cyan-400" />
+                  <Maximize size={10} className={t.isLight ? "text-[#0E7490]" : "text-cyan-400"} />
                   <span>Fill / Stretch</span>
                 </button>
               </div>

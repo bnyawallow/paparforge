@@ -2,11 +2,18 @@ import { useAuthStore } from './useAuthStore';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 import * as THREE from 'three';
-import { EditorState, SceneObject, HistorySnapshot, ProjectVersion, StateData, TemplateType, Asset, GlobalLoadingState, FaceAnchorId, Vector3Data } from '../types';
+import { EditorState, SceneObject, HistorySnapshot, ProjectVersion, StateData, TemplateType, Asset, GlobalLoadingState, FaceAnchorId, Vector3Data, ViewportNavMode } from '../types';
 import { DEFAULT_ART_POSTER_TEXTURE } from '../lib/arTargetTexture';
 import { DirtyNodeTracker } from '../lib/dirtyNodeTracker';
 import { computeProportionalFaceScale, getFaceLandmark, STUDIO_HEAD_WIDTH_METERS } from '../lib/face/faceLandmarks';
 import { buildObjectFromPendingPlacement } from '../lib/placement/objectFactory';
+import { ProjectService } from '../services/projectService';
+import { migrateProjectData, PROJECT_SCHEMA_VERSION } from '../lib/projects/projectMigration';
+import {
+  captureActiveSceneThumbnailNow,
+  getDefaultPapARThumbnail,
+  isValidThumbnailDataUrl,
+} from '../lib/thumbnails/projectThumbnail';
 
 const getStorageKey = (key: string) => {
   const user = useAuthStore.getState().user;
@@ -19,7 +26,18 @@ const UNIFORM_SCALE_LOCK_STORAGE_KEY = 'papar_uniform_scale_lock';
 const EDITOR_THEME_STORAGE_KEY = 'papar_editor_theme';
 const ASSET_BROWSER_MODE_STORAGE_KEY = 'papar_asset_browser_mode';
 const ASSET_BROWSER_HEIGHT_STORAGE_KEY = 'papar_asset_browser_height';
+const VIEWPORT_NAV_MODE_STORAGE_KEY = 'papar_viewport_nav_mode';
 const MAX_MESSAGE_LOG_ENTRIES = 100;
+
+function readInitialViewportNavMode(): ViewportNavMode {
+  try {
+    const raw = localStorage.getItem(VIEWPORT_NAV_MODE_STORAGE_KEY);
+    if (raw === 'trackpad' || raw === 'mouse' || raw === 'fly') return raw;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'trackpad';
+}
 
 function readInitialAssetBrowserMode(): 'docked' | 'popout' {
   try {
@@ -282,7 +300,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: 'Air Apex HyperSneaker 3D',
       type: 'model',
       position: [0, -0.05, 0],
-      rotation: [90, 0, 45],
+      rotation: [0, 0, 45],
       scale: [1.2, 1.2, 1.2],
       visible: true,
       children: [],
@@ -421,7 +439,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: 'Cyber Buggy 4x4 (Drivable)',
       type: 'model',
       position: [0, 0.1, 0],
-      rotation: [90, 0, 0],
+      rotation: [0, 0, 0],
       scale: [0.015, 0.015, 0.015],
       visible: true,
       children: [],
@@ -526,7 +544,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: '3D Beverage Bottle Model',
       type: 'model',
       position: [0, 0.1, 0],
-      rotation: [90, 0, 0],
+      rotation: [0, 0, 0],
       scale: [1.8, 1.8, 1.8],
       visible: true,
       children: [],
@@ -651,7 +669,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: 'Antique Camera 3D Model',
       type: 'model',
       position: [0, 0.05, 0],
-      rotation: [90, 0, 30],
+      rotation: [0, 0, 30],
       scale: [0.25, 0.25, 0.25],
       visible: true,
       children: [],
@@ -764,7 +782,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: 'Architectural Lantern 3D Model',
       type: 'model',
       position: [0, 0.1, 0],
-      rotation: [90, 0, 0],
+      rotation: [0, 0, 0],
       scale: [0.2, 0.2, 0.2],
       visible: true,
       children: [],
@@ -863,7 +881,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: '3D Astronaut Mascot',
       type: 'model',
       position: [0.3, 0, 0.15],
-      rotation: [90, 0, -20],
+      rotation: [0, 0, -20],
       scale: [0.35, 0.35, 0.35],
       visible: true,
       children: [],
@@ -954,7 +972,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: '3D Animated Fox Mascot',
       type: 'model',
       position: [0, 0, 0],
-      rotation: [90, 0, 0],
+      rotation: [0, 0, 0],
       scale: [0.012, 0.012, 0.012],
       visible: true,
       children: [],
@@ -1055,7 +1073,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: '3D Dragon Creature',
       type: 'model',
       position: [0.4, 0.5, 0.25],
-      rotation: [90, 0, -30],
+      rotation: [0, 0, -30],
       scale: [0.35, 0.35, 0.35],
       visible: true,
       children: [],
@@ -1157,7 +1175,7 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
       name: 'Cyberpunk Cyan HUD Visor',
       type: 'model',
       position: [0, -0.02, 0.01],
-      rotation: [90, 0, 0],
+      rotation: [0, 0, 0],
       scale: [0.11, 0.11, 0.11],
       visible: true,
       children: [],
@@ -1343,7 +1361,12 @@ export const generateTemplate = (projectName: string, templateType: TemplateType
     };
   }
 
-  if (imageTargetId && objects[imageTargetId] && (!objects[imageTargetId].children || objects[imageTargetId].children.length === 0)) {
+  if (
+    imageTargetId &&
+    objects[imageTargetId] &&
+    objects[imageTargetId].properties?.targetType !== 'face' &&
+    (!objects[imageTargetId].children || objects[imageTargetId].children.length === 0)
+  ) {
     const boxId = uuidv4();
     objects[imageTargetId].children = [boxId];
     objects[boxId] = {
@@ -1488,6 +1511,16 @@ const normalizeSceneHierarchyAndLockImageTarget = (objects: Record<string, Scene
       }
     };
     updatedObjects[canvasId] = defaultHudCanvas;
+  }
+
+  // 3b. Remove placeholder Default 3D Box automatically in Face AR scenes
+  if (imageTarget?.properties?.targetType === 'face') {
+    Object.keys(updatedObjects).forEach((id) => {
+      const obj = updatedObjects[id];
+      if (obj && obj.type === 'box' && obj.name === 'Default 3D Box') {
+        delete updatedObjects[id];
+      }
+    });
   }
 
   // 4. Validate & assign parentId for all objects according to strict rules:
@@ -1706,7 +1739,14 @@ const loadSavedState = () => {
     // 5. Load current project data
     const activeProjDataStr = localStorage.getItem(getStorageKey(`ar_forge_project_${activeId}`));
     if (activeProjDataStr) {
-      const activeProjData = sanitizeBlobUrls(JSON.parse(activeProjDataStr));
+      const rawProjData = sanitizeBlobUrls(JSON.parse(activeProjDataStr));
+      const migratedActive = migrateProjectData(rawProjData, rawProjData?.name);
+      const activeProjData = migratedActive.data;
+      if (migratedActive.changed) {
+        try {
+          localStorage.setItem(getStorageKey(`ar_forge_project_${activeId}`), JSON.stringify(activeProjData));
+        } catch {}
+      }
       let scenes = activeProjData.scenes;
       let activeSceneId = activeProjData.activeSceneId;
       if (!scenes || typeof scenes !== 'object' || Object.keys(scenes).length === 0) {
@@ -1731,9 +1771,36 @@ const loadSavedState = () => {
         }
       };
 
+      // Backfill any missing list thumbnails from saved project / active scene data
+      let listUpdated = false;
+      const hydratedProjectsList = projectsList.map((p: any) => {
+        if (p.thumbnail) return p;
+        try {
+          const rawStr = p.id === activeId
+            ? activeProjDataStr
+            : localStorage.getItem(getStorageKey(`ar_forge_project_${p.id}`));
+          if (!rawStr) return p;
+          const pData = p.id === activeId ? activeProjData : JSON.parse(rawStr);
+          const pActiveId = pData?.activeSceneId;
+          const recoveredThumb =
+            pData?.thumbnail ||
+            (pActiveId ? pData?.scenes?.[pActiveId]?.thumbnail : undefined);
+          if (recoveredThumb) {
+            listUpdated = true;
+            return { ...p, thumbnail: recoveredThumb };
+          }
+        } catch {}
+        return p;
+      });
+      if (listUpdated) {
+        try {
+          localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(hydratedProjectsList));
+        } catch {}
+      }
+
       return {
         currentProjectId: activeId,
-        projectsList,
+        projectsList: hydratedProjectsList,
         scenes,
         activeSceneId,
         objects: currentObjects,
@@ -1912,6 +1979,61 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   rootObjects: initialRootObjects,
   selectedObjectId: null, 
   selectedObjectIds: [],
+  selectedFaceOverlay: null,
+  selectFaceOverlay: (layer) => set((state) => {
+    if (!layer) {
+      return { selectedFaceOverlay: null };
+    }
+    return {
+      selectedFaceOverlay: layer,
+      selectedObjectId: null,
+      selectedObjectIds: [],
+      selectedObjectRef: null,
+      isMultiSelectMode: false,
+      activeStateId: null,
+    };
+  }),
+  clearFaceOverlay: (layer) => set((state) => {
+    const nextSettings = { ...state.settings };
+    let label = 'face overlay';
+    if (layer === 'mask') {
+      label = nextSettings.faceMaskName || 'face mask';
+      nextSettings.faceMaskId = '';
+      nextSettings.faceMaskName = '';
+      nextSettings.faceMaskTextureUrl = '';
+    } else if (layer === 'beauty') {
+      label = nextSettings.faceBeautyName || 'beauty filter';
+      nextSettings.faceBeautyId = '';
+      nextSettings.faceBeautyName = '';
+      nextSettings.faceBeautyTextureUrl = '';
+    } else if (layer === 'paint') {
+      label = 'face paint';
+      nextSettings.facePaintTextureUrl = '';
+    }
+    if (state.currentProjectId) {
+      try {
+        const key = getStorageKey(`ar_forge_project_${state.currentProjectId}`);
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          parsed.settings = nextSettings;
+          parsed.lastSavedTime = Date.now();
+          localStorage.setItem(key, JSON.stringify(parsed));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return {
+      settings: nextSettings,
+      selectedFaceOverlay: state.selectedFaceOverlay === layer ? null : state.selectedFaceOverlay,
+      hasUnsavedChanges: true,
+      toasts: [
+        ...state.toasts.slice(-2),
+        { id: `toast-${Date.now()}-${Math.random()}`, message: `Removed ${label}` },
+      ],
+    };
+  }),
   isMultiSelectMode: false,
   setMultiSelectMode: (enabled) => set({ isMultiSelectMode: enabled }),
   toggleMultiSelectMode: () => set((state) => ({ isMultiSelectMode: !state.isMultiSelectMode })),
@@ -2057,7 +2179,62 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }, 350);
     }, 200);
   },
-  closeProject: () => set({ isProjectOpen: false }),
+  closeProject: () => set((state) => {
+    try {
+      const liveThumb = captureActiveSceneThumbnailNow();
+      const activeScene = state.scenes[state.activeSceneId];
+      const existingProj = state.projectsList.find((p) => p.id === state.currentProjectId);
+      const sceneThumb = liveThumb || activeScene?.thumbnail || existingProj?.thumbnail || getDefaultPapARThumbnail();
+      const updatedScenes = { ...state.scenes };
+      if (updatedScenes[state.activeSceneId]) {
+        updatedScenes[state.activeSceneId] = {
+          ...updatedScenes[state.activeSceneId],
+          objects: state.objects,
+          rootObjects: state.rootObjects,
+          thumbnail: sceneThumb,
+        };
+      }
+      const updatedList = state.projectsList.map((p) =>
+        p.id === state.currentProjectId
+          ? { ...p, thumbnail: sceneThumb, updatedAt: liveThumb ? Date.now() : p.updatedAt }
+          : p
+      );
+      localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(updatedList));
+
+      if (state.currentProjectId) {
+        const key = getStorageKey(`ar_forge_project_${state.currentProjectId}`);
+        const raw = localStorage.getItem(key);
+        const baseData = raw ? JSON.parse(raw) : {
+          id: state.currentProjectId,
+          name: state.settings.projectName,
+          assets: state.assets,
+        };
+        const projectData = {
+          ...baseData,
+          objects: state.objects,
+          rootObjects: state.rootObjects,
+          settings: state.settings,
+          scenes: updatedScenes,
+          activeSceneId: state.activeSceneId,
+          thumbnail: sceneThumb,
+          lastSavedTime: Date.now(),
+        };
+        localStorage.setItem(key, JSON.stringify(projectData));
+        if (liveThumb && ProjectService.isUserLoggedIn()) {
+          ProjectService.saveProject(state.currentProjectId, state.settings.projectName, projectData as any)
+            .catch(() => {});
+        }
+      }
+      return {
+        isProjectOpen: false,
+        scenes: updatedScenes,
+        projectsList: updatedList,
+      };
+    } catch (e) {
+      console.warn('Failed to capture thumbnail while closing project:', e);
+      return { isProjectOpen: false };
+    }
+  }),
 
   activeSceneId: initialActiveSceneId,
   scenes: initialScenes,
@@ -2115,24 +2292,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     });
 
-    const newScene = { id: newSceneId, name, objects: initialObjects, rootObjects: [initialImageTargetId], targetType: trackingMode };
-    
-    // Save current scene state before switching
+    const defaultThumb = getDefaultPapARThumbnail();
+    const newScene = {
+      id: newSceneId,
+      name,
+      objects: initialObjects,
+      rootObjects: [initialImageTargetId],
+      targetType: trackingMode,
+      thumbnail: defaultThumb,
+    };
+
+    // Save current scene state & camera-view thumbnail before switching
+    const outgoingThumb = captureActiveSceneThumbnailNow();
     const currentScenes = { ...state.scenes };
     if (currentScenes[state.activeSceneId]) {
       currentScenes[state.activeSceneId] = {
         ...currentScenes[state.activeSceneId],
         objects: state.objects,
-        rootObjects: state.rootObjects
+        rootObjects: state.rootObjects,
+        thumbnail: outgoingThumb || currentScenes[state.activeSceneId].thumbnail || defaultThumb,
       };
     }
-    
+
     const updatedScenes = { ...currentScenes, [newSceneId]: newScene };
     const updatedSettings = { 
       ...state.settings, 
       trackingMode, 
-      targetMode: trackingMode === 'image' ? targetMode : 'single' 
+      targetMode: trackingMode === 'image' ? targetMode : 'single',
+      // Always start new scenes with a bare face mesh (no inherited mask, beauty, or paint layers)
+      faceMaskId: '',
+      faceMaskName: '',
+      faceMaskTextureUrl: '',
+      faceBeautyId: '',
+      faceBeautyName: '',
+      faceBeautyTextureUrl: '',
+      facePaintTextureUrl: '',
     };
+
+    const existingProj = state.projectsList.find((p) => p.id === state.currentProjectId);
+    const projectThumb = existingProj?.thumbnail || outgoingThumb || defaultThumb;
+    const updatedList = state.projectsList.map((p) =>
+      p.id === state.currentProjectId ? { ...p, thumbnail: projectThumb, updatedAt: Date.now() } : p
+    );
 
     // Auto-persist scene updates directly to storage
     const projectData = {
@@ -2144,22 +2345,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       assets: state.assets,
       scenes: updatedScenes,
       activeSceneId: newSceneId,
+      thumbnail: projectThumb,
       lastSavedTime: Date.now()
     };
     try {
       localStorage.setItem(getStorageKey(`ar_forge_project_${state.currentProjectId}`), JSON.stringify(projectData));
+      localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(updatedList));
     } catch (e) {
       console.error('Failed to auto-save created scene:', e);
     }
 
     return {
       scenes: updatedScenes,
+      projectsList: updatedList,
       settings: updatedSettings,
       activeSceneId: newSceneId,
       objects: newScene.objects,
       rootObjects: newScene.rootObjects,
       selectedObjectId: null,
       selectedObjectIds: [],
+      selectedFaceOverlay: null,
       isMultiSelectMode: false,
       past: [],
       future: [],
@@ -2169,13 +2374,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   }),
 
   loadScene: (sceneId) => set((state) => {
-    // Before switching, save current scene state
+    if (sceneId === state.activeSceneId) return state;
+    // Before switching, save current scene state & exact camera-view thumbnail
+    const outgoingThumb = captureActiveSceneThumbnailNow();
+    const defaultThumb = getDefaultPapARThumbnail();
     const currentScenes = { ...state.scenes };
     if (currentScenes[state.activeSceneId]) {
       currentScenes[state.activeSceneId] = {
         ...currentScenes[state.activeSceneId],
         objects: state.objects,
-        rootObjects: state.rootObjects
+        rootObjects: state.rootObjects,
+        thumbnail: outgoingThumb || currentScenes[state.activeSceneId].thumbnail || defaultThumb,
       };
     }
     const targetScene = currentScenes[sceneId];
@@ -2186,6 +2395,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const detectedTrackingMode = (sceneTargetObj?.properties?.targetType || targetScene.targetType || state.settings.trackingMode) as 'image' | 'face' | 'surface' | 'world';
     const updatedSettings = { ...state.settings, trackingMode: detectedTrackingMode };
 
+    const projectThumb = targetScene.thumbnail || outgoingThumb || state.projectsList.find((p) => p.id === state.currentProjectId)?.thumbnail || defaultThumb;
+    const updatedList = state.projectsList.map((p) =>
+      p.id === state.currentProjectId ? { ...p, thumbnail: projectThumb } : p
+    );
+
     // Auto-persist scene updates directly to storage
     const projectData = {
       id: state.currentProjectId,
@@ -2196,22 +2410,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       assets: state.assets,
       scenes: currentScenes,
       activeSceneId: sceneId,
+      thumbnail: projectThumb,
       lastSavedTime: Date.now()
     };
     try {
       localStorage.setItem(getStorageKey(`ar_forge_project_${state.currentProjectId}`), JSON.stringify(projectData));
+      localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(updatedList));
     } catch (e) {
       console.error('Failed to auto-save loaded scene:', e);
     }
 
     return {
       scenes: currentScenes,
+      projectsList: updatedList,
       settings: updatedSettings,
       activeSceneId: sceneId,
       objects: targetObjects,
       rootObjects: targetScene.rootObjects,
       selectedObjectId: null,
       selectedObjectIds: [],
+      selectedFaceOverlay: null,
       past: [],
       future: [],
       lastSavedTime: Date.now(),
@@ -2854,7 +3072,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           if (!targetObj.rotation || (targetObj.rotation[0] === 0 && targetObj.rotation[1] === 0 && targetObj.rotation[2] === 0)) {
             targetObj.rotation = targetObj.type === 'image' || targetObj.type === 'plane' ? [...lm.defaultRotation] : [0, 0, 0];
           }
-          if (!targetObj.properties?.scaledProportionally && targetObj.scale?.[0] === 1 && targetObj.scale?.[1] === 1) {
+          if (
+            targetObj.type !== 'model' &&
+            !targetObj.properties?.scaledProportionally &&
+            targetObj.scale?.[0] === 1 &&
+            targetObj.scale?.[1] === 1
+          ) {
             targetObj.scale = computeProportionalFaceScale(
               requestedAnchor,
               targetObj.properties?.headWidthRatio,
@@ -3173,6 +3396,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return {
         selectedObjectId: newSelectedIds.length > 0 ? newSelectedIds[newSelectedIds.length - 1] : null,
         selectedObjectIds: newSelectedIds,
+        selectedFaceOverlay: null,
         selectedObjectRef: null,
         lastSelectedTargetId: newLastSelectedTargetId,
         isMultiSelectMode: newSelectedIds.length > 0
@@ -3182,6 +3406,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return { 
       selectedObjectId: id,
       selectedObjectIds: id ? [id] : [],
+      selectedFaceOverlay: null,
       selectedObjectRef: state.selectedObjectId === id ? state.selectedObjectRef : null,
       activeStateId: state.selectedObjectId === id ? state.activeStateId : null,
       lastSelectedTargetId: newLastSelectedTargetId,
@@ -3193,6 +3418,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return {
       selectedObjectId: ids.length > 0 ? ids[ids.length - 1] : null,
       selectedObjectIds: ids,
+      selectedFaceOverlay: null,
       selectedObjectRef: null
     };
   }),
@@ -4670,7 +4896,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       // Snapshot current design state objects so preview animations or actions never corrupt design transforms
       return {
         isPreviewMode: true,
-        previewSnapshotObjects: JSON.parse(JSON.stringify(state.objects))
+        previewSnapshotObjects: JSON.parse(JSON.stringify(state.objects)),
+        previewEngineStatus: { mode: 'simulator', state: 'starting', label: 'Starting Preview…' }
       };
     } else {
       // Exiting preview mode: restore design view objects snapshot and reset runtime transitions/states
@@ -4679,7 +4906,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         objects: state.previewSnapshotObjects ? state.previewSnapshotObjects : state.objects,
         previewSnapshotObjects: null,
         activeTransitions: {},
-        activeStateId: null
+        activeStateId: null,
+        previewEngineStatus: { mode: 'simulator', state: 'idle', label: 'Ready' }
       };
     }
   }),
@@ -4780,10 +5008,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       toasts: [...state.toasts, { id: toastId, message: `Pasted ${newStatesToAppend.length} state configuration(s) to "${target.name}"` }]
     };
   }),
+  viewportNavMode: readInitialViewportNavMode(),
+  setViewportNavMode: (mode) => {
+    try {
+      localStorage.setItem(VIEWPORT_NAV_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage access errors
+    }
+    set({ viewportNavMode: mode });
+  },
   editingScriptObjectId: null,
   toasts: [],
   messageLog: [],
   unreadAlertCount: 0,
+  previewEngineStatus: { mode: 'simulator', state: 'idle', label: 'Ready' },
+  setPreviewEngineStatus: (patch) => set((state) => ({
+    previewEngineStatus: { ...state.previewEngineStatus, ...patch }
+  })),
+  appendLogMessage: (message, level, source) => set((state) => {
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) return state;
+    const id = Math.random().toString(36).substring(2, 9);
+    const resolvedLevel: LogLevel = level || inferToastLevel(cleanMsg);
+    const timestamp = Date.now();
+    const isAlert = resolvedLevel === 'warning' || resolvedLevel === 'error';
+    return {
+      messageLog: appendMessageLog(state.messageLog, {
+        id,
+        message: cleanMsg,
+        level: resolvedLevel,
+        timestamp,
+        source,
+      }),
+      unreadAlertCount: isAlert ? state.unreadAlertCount + 1 : state.unreadAlertCount,
+    };
+  }),
   markAlertsRead: () => set({ unreadAlertCount: 0 }),
   clearMessageLog: () => set({ messageLog: [], unreadAlertCount: 0 }),
   uniformScaleLocked: readInitialUniformScaleLock(),
@@ -4923,16 +5182,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   loadProject: (projectId) => set((state) => {
     try {
-      // Save current project state before switching
-      if (state.currentProjectId) {
+      // Save current project state & live camera-view thumbnail before switching
+      let nextProjectsList = state.projectsList;
+      if (state.currentProjectId && state.isProjectOpen) {
+        const outgoingThumb = captureActiveSceneThumbnailNow();
         const currentScenes = { ...state.scenes };
         if (currentScenes[state.activeSceneId]) {
           currentScenes[state.activeSceneId] = {
             ...currentScenes[state.activeSceneId],
             objects: state.objects,
-            rootObjects: state.rootObjects
+            rootObjects: state.rootObjects,
+            ...(outgoingThumb ? { thumbnail: outgoingThumb } : {}),
           };
         }
+        const resolvedOutgoingThumb =
+          outgoingThumb ||
+          currentScenes[state.activeSceneId]?.thumbnail ||
+          state.projectsList.find((p) => p.id === state.currentProjectId)?.thumbnail ||
+          getDefaultPapARThumbnail();
         const currentData = {
           id: state.currentProjectId,
           name: state.settings.projectName,
@@ -4942,10 +5209,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           assets: state.assets,
           scenes: currentScenes,
           activeSceneId: state.activeSceneId,
+          thumbnail: resolvedOutgoingThumb,
           lastSavedTime: Date.now()
         };
         try {
           localStorage.setItem(getStorageKey(`ar_forge_project_${state.currentProjectId}`), JSON.stringify(currentData));
+          nextProjectsList = state.projectsList.map((p) =>
+            p.id === state.currentProjectId ? { ...p, thumbnail: resolvedOutgoingThumb } : p
+          );
+          localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(nextProjectsList));
         } catch (e) {
           console.error('Failed to save previous project before switching:', e);
         }
@@ -4954,7 +5226,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const savedDataStr = localStorage.getItem(getStorageKey(`ar_forge_project_${projectId}`));
       if (!savedDataStr) return state;
 
-      const parsed = sanitizeBlobUrls(JSON.parse(savedDataStr));
+      const rawParsed = sanitizeBlobUrls(JSON.parse(savedDataStr));
+      const migratedLoad = migrateProjectData(rawParsed, rawParsed?.name);
+      const parsed = migratedLoad.data;
+      if (migratedLoad.changed) {
+        try {
+          localStorage.setItem(getStorageKey(`ar_forge_project_${projectId}`), JSON.stringify(parsed));
+        } catch {}
+      }
       localStorage.setItem(getStorageKey('ar_forge_active_project_id'), projectId);
 
       let scenes = parsed.scenes;
@@ -4963,7 +5242,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (!scenes || typeof scenes !== 'object' || Object.keys(scenes).length === 0) {
         activeSceneId = 'default';
         scenes = {
-          'default': { id: 'default', name: 'Main Scene', objects: ensureImageTargetLocked(parsed.objects), rootObjects: parsed.rootObjects }
+          'default': { id: 'default', name: 'Main Scene', objects: ensureImageTargetLocked(parsed.objects), rootObjects: parsed.rootObjects, thumbnail: parsed.thumbnail || getDefaultPapARThumbnail() }
         };
       } else if (!activeSceneId || !scenes[activeSceneId]) {
         activeSceneId = Object.keys(scenes)[0];
@@ -4982,8 +5261,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
       };
 
+      const targetProjThumb = parsed.thumbnail || scenes[activeSceneId]?.thumbnail;
+      if (targetProjThumb) {
+        nextProjectsList = nextProjectsList.map((p) =>
+          p.id === projectId && !p.thumbnail ? { ...p, thumbnail: targetProjThumb } : p
+        );
+      }
+
       return {
         currentProjectId: projectId,
+        projectsList: nextProjectsList,
         isProjectOpen: true,
         objects,
         rootObjects,
@@ -5055,6 +5342,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             ...obj.properties,
             targetType: 'face'
           };
+          obj.children = (obj.children || []).filter((cid) => {
+            const c = objects[cid];
+            return !(c && c.type === 'box' && c.name === 'Default 3D Box');
+          });
+        }
+      });
+      Object.keys(objects).forEach((id) => {
+        const obj = objects[id];
+        if (obj && obj.type === 'box' && obj.name === 'Default 3D Box') {
+          delete objects[id];
         }
       });
     } else if (trackingMode === 'image') {
@@ -5093,11 +5390,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
     }
 
+    const initialThumbnail = isValidThumbnailDataUrl(customTemplateData?.thumbnail)
+      ? customTemplateData.thumbnail
+      : getDefaultPapARThumbnail();
+
     const metadata = {
       id: newId,
       name,
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      thumbnail: initialThumbnail,
     };
 
     let updatedList = [];
@@ -5110,7 +5412,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         imageTargetName: null,
         trackingMode,
         targetMode,
-        ...(customSettings || {})
+        ...(customSettings || {}),
+        // Ensure new projects start with no default mask, beauty, or paint overlay applied
+        faceMaskId: '',
+        faceMaskName: '',
+        faceMaskTextureUrl: '',
+        faceBeautyId: '',
+        faceBeautyName: '',
+        faceBeautyTextureUrl: '',
+        facePaintTextureUrl: '',
       };
 
       const defaultAudioAssets: Asset[] = [
@@ -5164,8 +5474,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         rootObjects,
         settings: mergedSettings,
         assets: mergedAssets,
+        thumbnail: initialThumbnail,
         scenes: {
-          'default': { id: 'default', name: 'Main Scene', objects, rootObjects }
+          'default': { id: 'default', name: 'Main Scene', objects, rootObjects, thumbnail: initialThumbnail }
         },
         activeSceneId: 'default',
         lastSavedTime: Date.now()
@@ -5184,6 +5495,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         settings: mergedSettings,
         assets: mergedAssets,
         selectedObjectId: null, selectedObjectIds: [],
+        selectedFaceOverlay: null,
         selectedObjectRef: null,
         past: [],
         future: [],
@@ -5202,13 +5514,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(updatedList));
 
       // Delete from SQLite server backend in the background if logged in
-      import('../services/projectService').then(({ ProjectService }) => {
-        if (ProjectService.isUserLoggedIn()) {
-          ProjectService.deleteProject(projectId)
-            .then(() => console.log('Successfully deleted project from SQLite backend server.'))
-            .catch((err) => console.warn('Could not delete project from server:', err));
-        }
-      });
+      if (ProjectService.isUserLoggedIn()) {
+        ProjectService.deleteProject(projectId)
+          .then(() => console.log('Successfully deleted project from SQLite backend server.'))
+          .catch((err) => console.warn('Could not delete project from server:', err));
+      }
 
       if (state.currentProjectId === projectId) {
         // If the deleted project was active, find another or create a default
@@ -5426,16 +5736,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   saveCurrentProject: () => set((state) => {
     try {
+      const liveThumb = captureActiveSceneThumbnailNow();
+      const existingProj = state.projectsList.find((p) => p.id === state.currentProjectId);
+      const existingSceneThumb = state.scenes[state.activeSceneId]?.thumbnail;
+      const effectiveThumb = liveThumb || existingSceneThumb || existingProj?.thumbnail || getDefaultPapARThumbnail();
+
       const updatedScenes = { ...state.scenes };
       if (updatedScenes[state.activeSceneId]) {
         updatedScenes[state.activeSceneId] = {
           ...updatedScenes[state.activeSceneId],
           objects: state.objects,
-          rootObjects: state.rootObjects
+          rootObjects: state.rootObjects,
+          thumbnail: liveThumb || updatedScenes[state.activeSceneId].thumbnail || effectiveThumb,
         };
       }
 
-      const projectData = {
+      const projectData = migrateProjectData({
         id: state.currentProjectId,
         name: state.settings.projectName,
         objects: state.objects,
@@ -5444,19 +5760,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         assets: state.assets,
         scenes: updatedScenes,
         activeSceneId: state.activeSceneId,
+        thumbnail: effectiveThumb,
+        schemaVersion: PROJECT_SCHEMA_VERSION,
         lastSavedTime: Date.now()
-      };
+      }, state.settings.projectName).data;
 
       localStorage.setItem(getStorageKey(`ar_forge_project_${state.currentProjectId}`), JSON.stringify(projectData));
 
       // Save to SQLite server backend in the background if logged in
-      import('../services/projectService').then(({ ProjectService }) => {
-        if (ProjectService.isUserLoggedIn()) {
-          ProjectService.saveProject(state.currentProjectId, state.settings.projectName, projectData)
-            .then(() => console.log('Successfully saved project to the SQLite backend server.'))
-            .catch((err) => console.warn('Could not save project to the server:', err));
-        }
-      });
+      if (ProjectService.isUserLoggedIn()) {
+        ProjectService.saveProject(state.currentProjectId, state.settings.projectName, projectData as any)
+          .then(() => console.log('Successfully saved project to the SQLite backend server.'))
+          .catch((err) => console.warn('Could not save project to the server:', err));
+      }
 
       // If already published, sync the configuration to Supabase in the background
       if (state.settings.publishedProjectId) {
@@ -5487,6 +5803,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           ? { 
               ...p, 
               name: state.settings.projectName, 
+              thumbnail: effectiveThumb,
               publishedProjectId: state.settings.publishedProjectId,
               publishedProjectUrl: state.settings.publishedProjectUrl,
               isPublishDisabled: state.settings.isPublishDisabled,
@@ -5509,22 +5826,76 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   }),
 
-  updateProjectThumbnail: (projectId: string, thumbnailDataUrl: string) => set((state) => {
+  updateSceneThumbnail: (sceneId: string, thumbnailDataUrl: string) => set((state) => {
     try {
+      if (!isValidThumbnailDataUrl(thumbnailDataUrl)) return state;
+      const currentScene = state.scenes[sceneId];
+      if (!currentScene) return state;
+
+      const updatedScenes = {
+        ...state.scenes,
+        [sceneId]: {
+          ...currentScene,
+          thumbnail: thumbnailDataUrl,
+        },
+      };
+
+      const key = getStorageKey(`ar_forge_project_${state.currentProjectId}`);
+      const existing = localStorage.getItem(key);
+      if (existing) {
+        const parsed = JSON.parse(existing);
+        parsed.scenes = updatedScenes;
+        if (sceneId === state.activeSceneId) {
+          parsed.thumbnail = thumbnailDataUrl;
+        }
+        localStorage.setItem(key, JSON.stringify(parsed));
+      }
+
+      return { scenes: updatedScenes };
+    } catch (e) {
+      console.error('Failed to update scene thumbnail:', e);
+      return state;
+    }
+  }),
+
+  updateProjectThumbnail: (projectId: string, thumbnailDataUrl: string, sceneId?: string) => set((state) => {
+    try {
+      if (!isValidThumbnailDataUrl(thumbnailDataUrl)) return state;
+      const targetSceneId = sceneId || state.activeSceneId;
       const updatedList = state.projectsList.map((p) =>
-        p.id === projectId ? { ...p, thumbnail: thumbnailDataUrl, updatedAt: Date.now() } : p
+        p.id === projectId ? { ...p, thumbnail: thumbnailDataUrl } : p
       );
       localStorage.setItem(getStorageKey('ar_forge_project_list'), JSON.stringify(updatedList));
+
+      let updatedScenes = state.scenes;
+      if (projectId === state.currentProjectId && targetSceneId && state.scenes[targetSceneId]) {
+        updatedScenes = {
+          ...state.scenes,
+          [targetSceneId]: {
+            ...state.scenes[targetSceneId],
+            thumbnail: thumbnailDataUrl,
+          },
+        };
+      }
 
       const key = getStorageKey(`ar_forge_project_${projectId}`);
       const existing = localStorage.getItem(key);
       if (existing) {
         const parsed = JSON.parse(existing);
         parsed.thumbnail = thumbnailDataUrl;
+        if (targetSceneId && parsed.scenes && parsed.scenes[targetSceneId]) {
+          parsed.scenes[targetSceneId] = {
+            ...parsed.scenes[targetSceneId],
+            thumbnail: thumbnailDataUrl,
+          };
+        }
         localStorage.setItem(key, JSON.stringify(parsed));
       }
 
-      return { projectsList: updatedList };
+      return {
+        projectsList: updatedList,
+        scenes: projectId === state.currentProjectId ? updatedScenes : state.scenes,
+      };
     } catch (e) {
       console.error('Failed to update project thumbnail:', e);
       return state;
@@ -5616,7 +5987,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   importProject: (projectJson) => {
     try {
-      const parsed = sanitizeBlobUrls(JSON.parse(projectJson));
+      const rawParsed = sanitizeBlobUrls(JSON.parse(projectJson));
+      if (!rawParsed.objects && !rawParsed.scenes) {
+        return null;
+      }
+      const parsed = migrateProjectData(rawParsed, rawParsed.settings?.projectName || rawParsed.name || 'Imported Project').data;
       if (!parsed.objects || !parsed.rootObjects) {
         return null;
       }
@@ -5650,6 +6025,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           assets: parsed.assets || [],
           scenes,
           activeSceneId,
+          schemaVersion: PROJECT_SCHEMA_VERSION,
           lastSavedTime: Date.now()
         };
         localStorage.setItem(getStorageKey(`ar_forge_project_${newId}`), JSON.stringify(projectData));
@@ -5681,11 +6057,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   },
 
+  upgradeAllProjects: async () => {
+    const user = useAuthStore.getState().user;
+    const prefix = user ? `${user.id}_` : '';
+    const stats = await ProjectService.migrateAllProjects(prefix);
+
+    try {
+      const savedData = loadSavedState();
+      set({
+        projectsList: savedData.projectsList,
+        scenes: savedData.scenes || { 'default': { id: 'default', name: 'Main Scene', objects: savedData.objects, rootObjects: savedData.rootObjects } },
+        activeSceneId: savedData.activeSceneId || 'default',
+        objects: savedData.objects,
+        rootObjects: savedData.rootObjects,
+        settings: savedData.settings,
+        assets: savedData.assets,
+        currentProjectId: savedData.currentProjectId
+      });
+    } catch (err) {
+      console.warn('Could not refresh state after upgrade:', err);
+    }
+
+    return stats;
+  },
+
   syncProjectsWithServer: async () => {
     try {
-      const { ProjectService } = await import('../services/projectService');
       if (ProjectService.isUserLoggedIn()) {
         await ProjectService.syncLocalAndServerProjects();
+        const user = useAuthStore.getState().user;
+        await ProjectService.migrateAllProjects(user ? `${user.id}_` : '');
         
         // Reload saved state to update UI
         const savedData = loadSavedState();
@@ -5847,13 +6248,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const obj = updatedObjects[id];
       if (!obj || obj.locked || obj.type === 'imageTarget' || obj.type === 'hudCanvas') return;
 
+      const isPlane = obj.type === 'image' || obj.type === 'plane';
+      const isSculptedOrFx = Boolean(obj.properties?.faceWearableKind || obj.properties?.faceEffectKind);
+      const nextScale =
+        obj.type === 'model' || isSculptedOrFx
+          ? obj.scale
+          : computeProportionalFaceScale(lm.id, obj.properties?.headWidthRatio, 1, isPlane);
+
       updatedObjects[id] = {
         ...obj,
         position: [...lm.position] as Vector3Data,
-        rotation: obj.type === 'image' || obj.type === 'plane' ? [...lm.defaultRotation] : obj.rotation,
+        rotation: isPlane ? [...lm.defaultRotation] : isSculptedOrFx ? [0, 0, 0] : obj.rotation,
+        scale: nextScale,
         properties: {
           ...obj.properties,
           faceAnchor: lm.id,
+          mindArAnchorIndex: lm.mindArIndex,
         },
       };
       DirtyNodeTracker.markDirty(id, 'transform');
@@ -5871,7 +6281,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       past: newPast,
       future: [],
       hasUnsavedChanges: true,
-      toasts: [...state.toasts, { id: `toast-${Date.now()}`, message: `Snapped ${modifiedCount} object(s) to ${lm.label}` }],
+      toasts: [
+        ...state.toasts,
+        { id: `toast-${Date.now()}`, message: `Auto-fitted ${modifiedCount} object(s) to ${lm.shortLabel} #${lm.mindArIndex}` },
+      ],
     };
   }),
 

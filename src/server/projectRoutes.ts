@@ -2,8 +2,48 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
 import { JWT_SECRET } from './jwtSecret.js';
+import { migrateProjectData, PROJECT_SCHEMA_VERSION } from '../lib/projects/projectMigration.js';
 
 const router = express.Router();
+
+function migrateAllProjectsInDb(scopedUserId?: string): { total: number; upgraded: number; schemaVersion: number } {
+  const rows = (scopedUserId
+    ? db.prepare('SELECT id, name, data FROM projects WHERE user_id = ?').all(scopedUserId)
+    : db.prepare('SELECT id, name, data FROM projects').all()) as Array<{ id: string; name: string; data: string }>;
+
+  const updateStmt = db.prepare('UPDATE projects SET data = ? WHERE id = ?');
+  let upgraded = 0;
+
+  const runTx = db.transaction(() => {
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.data);
+        const result = migrateProjectData(parsed, row.name);
+        if (result.changed) {
+          updateStmt.run(JSON.stringify(result.data), row.id);
+          upgraded++;
+        }
+      } catch (err) {
+        console.warn(`Skipping project migration for ${row.id}:`, err);
+      }
+    }
+  });
+
+  runTx();
+  return { total: rows.length, upgraded, schemaVersion: PROJECT_SCHEMA_VERSION };
+}
+
+// Run idempotent startup migration for any legacy SQLite projects
+try {
+  const startupStats = migrateAllProjectsInDb();
+  if (startupStats.upgraded > 0) {
+    console.log(
+      `[PROJECTS] Migrated ${startupStats.upgraded}/${startupStats.total} existing project(s) to schema v${startupStats.schemaVersion}.`
+    );
+  }
+} catch (err) {
+  console.warn('[PROJECTS] Startup project migration skipped:', err);
+}
 
 // Authentication middleware
 const requireAuth = (req: any, res: any, next: any) => {
@@ -54,10 +94,22 @@ router.get('/', requireAuth, (req: any, res) => {
     const userId = req.user.id;
     const stmt = db.prepare('SELECT id, name, created_at, updated_at FROM projects WHERE user_id = ? ORDER BY updated_at DESC');
     const projects = stmt.all(userId);
-    res.json({ projects });
+    res.json({ projects, schemaVersion: PROJECT_SCHEMA_VERSION });
   } catch (error) {
     console.error('Error fetching user projects:', error);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// 1b. POST /api/projects/migrate-all - Batch upgrade existing SQLite projects
+router.post('/migrate-all', requireAuth, (req: any, res) => {
+  try {
+    const scopedUserId = req.user.role === 'admin' ? undefined : req.user.id;
+    const stats = migrateAllProjectsInDb(scopedUserId);
+    res.json({ success: true, ...stats });
+  } catch (error) {
+    console.error('Error migrating projects:', error);
+    res.status(500).json({ error: 'Failed to migrate projects' });
   }
 });
 
@@ -78,10 +130,18 @@ router.get('/:id', requireAuth, (req: any, res) => {
       return res.status(403).json({ error: 'Forbidden: You do not own this project' });
     }
 
-    // Parse the JSON data
+    // Parse and lazily migrate JSON data if needed
     let parsedData = project.data;
     try {
-      parsedData = JSON.parse(project.data);
+      const raw = JSON.parse(project.data);
+      const migrated = migrateProjectData(raw, project.name);
+      parsedData = migrated.data;
+      if (migrated.changed) {
+        db.prepare('UPDATE projects SET data = ? WHERE id = ?').run(
+          JSON.stringify(migrated.data),
+          project.id
+        );
+      }
     } catch {}
 
     res.json({
@@ -111,7 +171,15 @@ router.get('/view/:id', (req: any, res) => {
 
     let parsedData = project.data;
     try {
-      parsedData = JSON.parse(project.data);
+      const raw = JSON.parse(project.data);
+      const migrated = migrateProjectData(raw, project.name);
+      parsedData = migrated.data;
+      if (migrated.changed) {
+        db.prepare('UPDATE projects SET data = ? WHERE id = ?').run(
+          JSON.stringify(migrated.data),
+          project.id
+        );
+      }
     } catch {}
 
     res.json({
@@ -143,7 +211,13 @@ router.post('/', requireAuth, (req: any, res) => {
       return res.status(401).json({ error: 'Unauthorized: User does not exist in database' });
     }
 
-    const dataStr = typeof data === 'string' ? data : JSON.stringify(data);
+    let normalizedData = data;
+    try {
+      const rawObj = typeof data === 'string' ? JSON.parse(data) : data;
+      normalizedData = migrateProjectData(rawObj, name).data;
+    } catch {}
+
+    const dataStr = typeof normalizedData === 'string' ? normalizedData : JSON.stringify(normalizedData);
     const now = new Date().toISOString();
 
     // Check if project already exists
@@ -172,7 +246,7 @@ router.post('/', requireAuth, (req: any, res) => {
       insertStmt.run(id, userId, name, dataStr, now, now);
     }
 
-    res.json({ success: true, message: 'Project saved successfully' });
+    res.json({ success: true, message: 'Project saved successfully', schemaVersion: PROJECT_SCHEMA_VERSION });
   } catch (error: any) {
     console.error('Error saving project:', error);
     if (error?.message?.includes('FOREIGN KEY constraint failed') || error?.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {

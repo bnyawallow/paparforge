@@ -50,6 +50,12 @@ export function TestInARModal({ onClose }: { onClose: () => void }) {
       const resJson = await response.json();
       const finalPath = resJson.url || `/s/${tempId}`;
       const url = `${window.location.origin}${finalPath}`;
+
+      const { SupabaseService } = await import('../../services/supabaseService');
+      const verify = await SupabaseService.verifyPublishedUrl(url);
+      if (!verify.ok) {
+        throw new Error(verify.reason || `Live preview check failed (HTTP ${verify.status})`);
+      }
       
       setPreviewUrl(url);
 

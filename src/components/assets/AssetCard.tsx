@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Play, Square, Star, Check, ArrowUpRight, Crosshair } from 'lucide-react';
+import { Plus, Play, Square, Star, Check, ArrowUpRight, Crosshair, Download } from 'lucide-react';
 import { ModelThumbnailPreview } from './ModelThumbnailPreview';
 
 interface AssetCardProps {
@@ -17,6 +17,8 @@ interface AssetCardProps {
   isPlaying?: boolean;
   onPlayToggle?: () => void;
   onSelect: () => void;
+  onDownload?: () => void;
+  downloadTitle?: string;
   onSecondaryAction?: () => void;
   secondaryActionLabel?: string;
   isFavorite?: boolean;
@@ -40,6 +42,8 @@ export function AssetCard({
   isPlaying = false,
   onPlayToggle,
   onSelect,
+  onDownload,
+  downloadTitle = 'Download asset file',
   onSecondaryAction,
   secondaryActionLabel = 'Place',
   isFavorite = false,
@@ -115,6 +119,18 @@ export function AssetCard({
             >
               <Crosshair size={11} />
               <span>{secondaryActionLabel}</span>
+            </button>
+          )}
+          {onDownload && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onDownload();
+              }}
+              className="p-1.5 rounded-lg backdrop-blur-md border bg-black/65 hover:bg-emerald-600/80 text-white/75 hover:text-white border-white/15 hover:border-emerald-400/60 transition-all cursor-pointer"
+              title={downloadTitle}
+            >
+              <Download size={12} />
             </button>
           )}
           {onToggleFavorite && (

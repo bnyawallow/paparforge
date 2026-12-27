@@ -124,36 +124,36 @@ export function AdminDashboard() {
   if (!user || user.role !== 'admin') return null;
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-white p-8 font-sans">
+    <div className="min-h-screen bg-[#0B0F17] text-[#EEF2F7] p-8 font-sans">
       <div className="max-w-5xl mx-auto space-y-8">
         
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 bg-[#2563EB] rounded-lg flex items-center justify-center">
               <Shield size={20} className="text-white" />
             </div>
             <div>
               <h1 className="text-2xl font-black tracking-tight">Admin Dashboard</h1>
-              <p className="text-sm text-[#888]">Manage users and access permissions</p>
+              <p className="text-sm text-[#94A3B8]">Manage users and access permissions</p>
             </div>
           </div>
           <div className="flex items-center gap-4">
             <button
               onClick={() => setShowCreate(true)}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors"
+              className="px-4 py-2 bg-[#2563EB] hover:bg-[#3B82F6] rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Plus size={16} />
               Create User
             </button>
             <button
               onClick={() => navigate('/')}
-              className="px-4 py-2 bg-[#1A1A1A] hover:bg-[#222] border border-[#333] rounded-lg text-sm font-bold transition-colors"
+              className="px-4 py-2 bg-[#161D2E] hover:bg-[#1E293B] border border-[#232C40] rounded-lg text-sm font-bold transition-colors cursor-pointer"
             >
               Back to Editor
             </button>
             <button
               onClick={logout}
-              className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-sm font-bold transition-colors"
+              className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-sm font-bold transition-colors cursor-pointer"
             >
               Sign Out
             </button>
@@ -161,54 +161,54 @@ export function AdminDashboard() {
         </div>
 
         {showCreate && (
-          <div className="bg-[#141414] border border-[#222] rounded-xl p-6 shadow-xl relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-600 to-cyan-500"></div>
+          <div className="bg-[#111622] border border-[#232C40] rounded-xl p-6 shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-[#1D4ED8] to-[#0891B2]"></div>
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-lg font-bold">Create New User</h2>
-              <button onClick={() => setShowCreate(false)} className="text-[#666] hover:text-white transition-colors">
+              <button onClick={() => setShowCreate(false)} className="text-[#64748B] hover:text-white transition-colors cursor-pointer">
                 <X size={20} />
               </button>
             </div>
             
             <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#888] uppercase">Username</label>
+                <label className="text-xs font-bold text-[#94A3B8] uppercase">Username</label>
                 <input
                   type="text"
                   required
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  className="w-full bg-[#0A0A0A] border border-[#333] rounded-lg px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className="w-full bg-[#0A0E15] border border-[#232C40] rounded-lg px-3 py-2 text-sm focus:border-[#3B82F6] focus:outline-none"
                   placeholder="Enter username"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#888] uppercase">Password</label>
+                <label className="text-xs font-bold text-[#94A3B8] uppercase">Password</label>
                 <input
                   type="password"
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-[#0A0A0A] border border-[#333] rounded-lg px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className="w-full bg-[#0A0E15] border border-[#232C40] rounded-lg px-3 py-2 text-sm focus:border-[#3B82F6] focus:outline-none"
                   placeholder="Enter temporary password"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#888] uppercase">Email (Optional)</label>
+                <label className="text-xs font-bold text-[#94A3B8] uppercase">Email (Optional)</label>
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full bg-[#0A0A0A] border border-[#333] rounded-lg px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className="w-full bg-[#0A0E15] border border-[#232C40] rounded-lg px-3 py-2 text-sm focus:border-[#3B82F6] focus:outline-none"
                   placeholder="user@example.com"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#888] uppercase">Role</label>
+                <label className="text-xs font-bold text-[#94A3B8] uppercase">Role</label>
                 <select
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value)}
-                  className="w-full bg-[#0A0A0A] border border-[#333] rounded-lg px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className="w-full bg-[#0A0E15] border border-[#232C40] rounded-lg px-3 py-2 text-sm focus:border-[#3B82F6] focus:outline-none"
                 >
                   <option value="user">Standard User</option>
                   <option value="admin">Administrator</option>
@@ -218,7 +218,7 @@ export function AdminDashboard() {
               <div className="md:col-span-2 flex justify-end mt-2">
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-bold transition-colors"
+                  className="px-6 py-2 bg-[#2563EB] hover:bg-[#3B82F6] rounded-lg text-sm font-bold transition-colors cursor-pointer"
                 >
                   Create Account
                 </button>
@@ -227,12 +227,12 @@ export function AdminDashboard() {
           </div>
         )}
 
-        <div className="bg-[#141414] border border-[#222] rounded-xl overflow-hidden">
-          <div className="p-4 border-b border-[#222] flex justify-between items-center bg-[#1A1A1A]">
+        <div className="bg-[#111622] border border-[#232C40] rounded-xl overflow-hidden">
+          <div className="p-4 border-b border-[#232C40] flex justify-between items-center bg-[#161D2E]">
             <h2 className="font-bold">Registered Users</h2>
             <button 
               onClick={fetchUsers}
-              className="p-1.5 hover:bg-[#2A2A2A] rounded-lg text-[#888] hover:text-white transition-colors"
+              className="p-1.5 hover:bg-[#232C40] rounded-lg text-[#94A3B8] hover:text-white transition-colors cursor-pointer"
               title="Refresh"
             >
               <RefreshCw size={16} className={loading ? "animate-spin" : ""} />

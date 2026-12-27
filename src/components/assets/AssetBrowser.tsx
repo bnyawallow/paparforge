@@ -94,6 +94,8 @@ import { FACE_STICKER_CATALOG, FACE_SUB_COLLECTIONS } from '../../lib/face/faceS
 import { FACE_LANDMARKS, FACE_LANDMARK_LIST, STUDIO_HEAD_WIDTH_METERS } from '../../lib/face/faceLandmarks';
 import { VERIFIED_GLB_ASSETS } from '../../lib/assets/verifiedCatalog';
 import { matchesFaceFilter } from './assetFilterUtils';
+import { KenneyQuickSwitcher } from './KenneyQuickSwitcher';
+import { downloadAssetFile } from '../../lib/assets/downloadAssetFile';
 
 export const COMBINED_3D_ASSETS: (ArchitecturalAsset | Real3DAsset)[] = [
   ...ARCHITECTURAL_ASSETS,
@@ -695,6 +697,29 @@ export function AssetBrowser() {
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilterChip, setActiveFilterChip] = useState('All');
+  const [requestedCatalogPackId, setRequestedCatalogPackId] = useState<string | null>(null);
+
+  const openKenneyPack = (packId: string) => {
+    setRequestedCatalogPackId(packId);
+    setActiveTab('catalog');
+  };
+
+  const handleDirectAssetDownload = async (opts: { url?: string; name: string; format?: string }) => {
+    if (!opts.url) {
+      showToast(`"${opts.name}" is a procedural template without an external file.`);
+      return;
+    }
+    const res = await downloadAssetFile({
+      url: opts.url,
+      name: opts.name,
+      format: opts.format,
+    });
+    if (res.ok) {
+      showToast(`Downloaded ${res.filename}`);
+    } else {
+      showToast(`Could not download "${opts.name}" directly`);
+    }
+  };
 
   // Reset filter chip to 'All' whenever changing tabs to prevent hiding assets
   useEffect(() => {
@@ -1191,10 +1216,43 @@ export function AssetBrowser() {
   const handleAddFaceSticker = (asset: Real3DAsset) => {
     playCachedAudio('/sounds/click.wav', false, 0.4);
 
+    const previewObj = asset.createObject('__preview__', STUDIO_HEAD_WIDTH_METERS);
+    const sourceType = previewObj.properties?.sourceType;
+
+    if (sourceType === 'faceMask' || sourceType === 'beauty') {
+      const textureUrl = previewObj.properties?.maskTextureUrl || asset.thumbnailUrl || '';
+      const opacity = previewObj.properties?.opacity ?? (sourceType === 'beauty' ? 0.85 : 0.92);
+      if (sourceType === 'beauty') {
+        updateSettings({
+          faceBeautyId: asset.id,
+          faceBeautyName: asset.name,
+          faceBeautyTextureUrl: textureUrl,
+          faceBeautyOpacity: opacity,
+        });
+        showToast(`Applied "${asset.name}" beauty filter`);
+      } else {
+        updateSettings({
+          faceMaskId: asset.id,
+          faceMaskName: asset.name,
+          faceMaskTextureUrl: textureUrl,
+          faceMaskOpacity: opacity,
+        });
+        showToast(`Applied "${asset.name}" face mask`);
+      }
+      addToRecentAssets({
+        id: asset.id,
+        name: asset.name,
+        type: sourceType === 'beauty' ? 'Beauty Filter' : 'Face Mask',
+        thumbnail: asset.thumbnailUrl,
+      });
+      handleAssetAddedSuccess();
+      return;
+    }
+
     if (replaceTargetObjectId && objects[replaceTargetObjectId]) {
       const created = asset.createObject(replaceTargetObjectId, STUDIO_HEAD_WIDTH_METERS);
       replaceObjectAsset(replaceTargetObjectId, {
-        type: 'image',
+        type: created.type,
         name: created.name,
         properties: {
           ...created.properties,
@@ -1208,15 +1266,14 @@ export function AssetBrowser() {
 
     const newId = uuidv4();
     const newObj = asset.createObject(newId, STUDIO_HEAD_WIDTH_METERS);
-    // addObject automatically ensures a Face Target exists, auto-parents, snaps to landmark, and scales proportionally
     addObject(newObj);
     useEditorStore.getState().selectObject(newId);
     const lm = FACE_LANDMARKS[asset.faceAnchor || 'head'];
-    showToast(`Snapped "${asset.name}" to ${lm.shortLabel} (17cm Studio Head)`);
+    showToast(`Fitted "${asset.name}" on ${lm.shortLabel} #${lm.mindArIndex}`);
     addToRecentAssets({
       id: asset.id,
       name: asset.name,
-      type: 'Face Sticker',
+      type: 'Face Asset',
       thumbnail: asset.thumbnailUrl,
     });
     handleAssetAddedSuccess();
@@ -2156,17 +2213,69 @@ export function AssetBrowser() {
                             isFavorite={!!favorites[model.id]}
                             onToggleFavorite={() => toggleFavorite(model.id)}
                             onSelect={() => handleAddPresetModel(model)}
+                            onDownload={model.url ? () => void handleDirectAssetDownload({ url: model.url, name: model.name, format: 'GLB' }) : undefined}
+                            downloadTitle="Download 3D GLB file"
                           />
                         ))}
                     </div>
                   </section>
                 )}
+
+                {/* Official Catalog & Kenney.nl Kits Matches */}
+                {OFFICIAL_ASSET_CATALOG.some(c =>
+                  c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  c.source.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  c.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  c.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase()))
+                ) && (
+                  <section className="space-y-3">
+                    <h4 className="text-xs font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Globe size={13} />
+                      <span>Kenney.nl & Official Catalog Kits</span>
+                    </h4>
+                    <div className={`grid ${gridColsClass} gap-3`}>
+                      {OFFICIAL_ASSET_CATALOG
+                        .filter(c =>
+                          c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          c.source.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          c.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          c.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase()))
+                        )
+                        .slice(0, 12)
+                        .map(item => (
+                          <AssetCard
+                            key={item.id}
+                            id={item.id}
+                            name={item.name}
+                            badge={item.isPack ? `${item.source.toUpperCase()} KIT` : item.source.toUpperCase()}
+                            badgeColor="bg-cyan-500/20 text-cyan-300 border-cyan-500/30"
+                            thumbnail={item.thumbnail}
+                            modelUrl={item.modelUrl}
+                            description={item.notes || item.category}
+                            metaText={item.isPack ? `${item.packCount || 0} assets · ${item.license}` : `${item.format} · ${item.license}`}
+                            onSelect={() => {
+                              if (item.isPack) {
+                                openKenneyPack(item.id);
+                              } else {
+                                setActiveTab('catalog');
+                              }
+                            }}
+                            onDownload={!item.isPack && (item.modelUrl || item.textureUrl || item.hdriUrl)
+                              ? () => void handleDirectAssetDownload({ url: item.modelUrl || item.textureUrl || item.hdriUrl, name: item.name, format: item.format })
+                              : undefined}
+                            downloadTitle={`Download ${item.format} file`}
+                          />
+                        ))}
+                    </div>
+                  </section>
+                )}
+
                 {/* Face AR Sticker Matches */}
                 {FACE_STICKER_CATALOG.some(f => matchesFaceFilter(f, 'All', 'all', 'all', searchQuery)) && (
                   <section className="space-y-3">
-                    <h4 className="text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <h4 className="text-xs font-bold text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Smile size={13} />
-                      <span>Face AR Hybrid Stickers</span>
+                      <span>Face AR 3D Wearables</span>
                     </h4>
                     <div className={`grid ${gridColsClass} gap-3`}>
                       {FACE_STICKER_CATALOG
@@ -2181,10 +2290,12 @@ export function AssetBrowser() {
                             badgeColor={sticker.badgeColor}
                             thumbnail={sticker.thumbnailUrl}
                             description={sticker.description}
-                            metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} · ${sticker.stickerMode === '3d-hybrid' ? '3D Hybrid' : '2D Decal'}`}
+                            metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} #${FACE_LANDMARKS[sticker.faceAnchor || 'head'].mindArIndex} · GLB`}
                             isFavorite={!!favorites[sticker.id]}
                             onToggleFavorite={() => toggleFavorite(sticker.id)}
                             onSelect={() => handleAddFaceSticker(sticker)}
+                            onDownload={sticker.modelUrl ? () => void handleDirectAssetDownload({ url: sticker.modelUrl, name: sticker.name, format: 'GLB' }) : undefined}
+                            downloadTitle="Download GLB"
                           />
                         ))}
                     </div>
@@ -2204,10 +2315,10 @@ export function AssetBrowser() {
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-white tracking-wide">
-                        Face AR Sticker Packs ({FACE_STICKER_CATALOG.length})
+                        Face AR 3D Wearables ({FACE_STICKER_CATALOG.length})
                       </h3>
                       <p className="text-[11px] text-gray-400">
-                        2D decals & 3D hybrid stickers auto-parented, landmark-snapped, and scaled to 17 cm Studio Head
+                        Real local GitHub GLBs auto-parented, landmark-snapped, and scaled to 17 cm Studio Head
                       </p>
                     </div>
                   </div>
@@ -2323,10 +2434,12 @@ export function AssetBrowser() {
                         badgeColor={sticker.badgeColor}
                         thumbnail={sticker.thumbnailUrl}
                         description={sticker.description}
-                        metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} · ${sticker.stickerMode === '3d-hybrid' ? '3D Hybrid' : '2D Decal'}`}
+                        metaText={`${FACE_LANDMARKS[sticker.faceAnchor || 'head'].shortLabel} #${FACE_LANDMARKS[sticker.faceAnchor || 'head'].mindArIndex} · GLB`}
                         isFavorite={!!favorites[sticker.id]}
                         onToggleFavorite={() => toggleFavorite(sticker.id)}
                         onSelect={() => handleAddFaceSticker(sticker)}
+                        onDownload={sticker.modelUrl ? () => void handleDirectAssetDownload({ url: sticker.modelUrl, name: sticker.name, format: 'GLB' }) : undefined}
+                        downloadTitle="Download GLB"
                       />
                     ))}
                 </div>
@@ -2337,7 +2450,13 @@ export function AssetBrowser() {
             {/* OFFICIAL ASSET CATALOG (Kenney, Quaternius, Poly Haven, Khronos, NASA, Sketchfab) */}
             {visitedTabs['catalog'] && (
               <div className={activeTab === 'catalog' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
-              <CatalogBrowser onAssetAdded={handleAssetAddedSuccess} />
+              <CatalogBrowser
+                onAssetAdded={handleAssetAddedSuccess}
+                externalSearchQuery={searchQuery}
+                externalFilterChip={activeFilterChip}
+                requestedPackId={requestedCatalogPackId}
+                onClearRequestedPack={() => setRequestedCatalogPackId(null)}
+              />
               </div>
             )}
 
@@ -2379,6 +2498,15 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="architecture"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => {
+                    setActiveTab('catalog');
+                  }}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {COMBINED_3D_ASSETS
                     .filter(asset => {
@@ -2401,22 +2529,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2456,6 +2589,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="buildings"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {BUILDING_ASSETS
                     .filter(asset => {
@@ -2474,22 +2614,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2528,6 +2673,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="vehicles"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {VEHICLES_ASSETS
                     .filter(asset => {
@@ -2545,22 +2697,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2600,6 +2757,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="food"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {FOOD_UTENSIL_ASSETS
                     .filter(asset => {
@@ -2618,22 +2782,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2669,6 +2838,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="furniture"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {FURNITURE_ASSETS
                     .filter(asset => {
@@ -2683,22 +2859,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2733,6 +2914,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="nature"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {NATURE_ASSETS
                     .filter(asset => {
@@ -2746,22 +2934,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -2796,6 +2989,13 @@ export function AssetBrowser() {
                   </span>
                 </div>
 
+                <KenneyQuickSwitcher
+                  tab="machines"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
+
                 <div className={`grid ${gridColsClass} gap-4`}>
                   {[...MACHINES_ASSETS, ...ELECTRONICS_ASSETS]
                     .filter(asset => {
@@ -2809,22 +3009,27 @@ export function AssetBrowser() {
                         (asset.tags || []).some(t => t.toLowerCase() === activeFilterChip.toLowerCase());
                       return matchesSearch && matchesFilter;
                     })
-                    .map((asset) => (
-                      <AssetCard
-                        key={asset.id}
-                        id={asset.id}
-                        name={asset.name}
-                        badge={asset.badge}
-                        badgeColor={asset.badgeColor}
-                        thumbnail={renderArchitecturalPreview(asset)}
-                        description={asset.description}
-                        isFavorite={!!favorites[asset.id]}
-                        onToggleFavorite={() => toggleFavorite(asset.id)}
-                        onSelect={() => handleAddArchitecturalAsset(asset)}
-                        onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
-                        secondaryActionLabel="Click to Place"
-                      />
-                    ))}
+                    .map((asset) => {
+                      const dlUrl = 'modelUrl' in asset ? asset.modelUrl : undefined;
+                      return (
+                        <AssetCard
+                          key={asset.id}
+                          id={asset.id}
+                          name={asset.name}
+                          badge={asset.badge}
+                          badgeColor={asset.badgeColor}
+                          thumbnail={renderArchitecturalPreview(asset)}
+                          description={asset.description}
+                          isFavorite={!!favorites[asset.id]}
+                          onToggleFavorite={() => toggleFavorite(asset.id)}
+                          onSelect={() => handleAddArchitecturalAsset(asset)}
+                          onDownload={dlUrl ? () => void handleDirectAssetDownload({ url: dlUrl, name: asset.name, format: 'GLB' }) : undefined}
+                          downloadTitle="Download 3D GLB file"
+                          onSecondaryAction={isSpatialPlacementMode ? () => handlePlaceWithGhostReticle(asset) : undefined}
+                          secondaryActionLabel="Click to Place"
+                        />
+                      );
+                    })}
                 </div>
               </div>
               </div>
@@ -3146,6 +3351,8 @@ export function AssetBrowser() {
                             isFavorite={!!favorites[model.id]}
                             onToggleFavorite={() => toggleFavorite(model.id)}
                             onSelect={() => handleAddPresetModel(model)}
+                            onDownload={model.url ? () => void handleDirectAssetDownload({ url: model.url, name: model.name, format: 'GLB' }) : undefined}
+                            downloadTitle="Download 3D GLB file"
                           />
                         ))}
 
@@ -3165,6 +3372,8 @@ export function AssetBrowser() {
                             metaText={item.priceText}
                             isFavorite={!!favorites[item.id]}
                             onToggleFavorite={() => toggleFavorite(item.id)}
+                            onDownload={item.url ? () => void handleDirectAssetDownload({ url: item.url, name: item.name, format: 'GLB' }) : undefined}
+                            downloadTitle="Download 3D GLB file"
                             onSelect={() => {
                               const parentId = resolveTargetParentId();
                               const newObj: SceneObject = {
@@ -3231,6 +3440,12 @@ export function AssetBrowser() {
             {visitedTabs['ui-kits'] && (
               <div className={activeTab === 'ui-kits' ? 'flex-1 flex flex-col min-h-0 overflow-hidden' : 'hidden'}>
               <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
+                <KenneyQuickSwitcher
+                  tab="ui-kits"
+                  onSelectPack={openKenneyPack}
+                  onViewAllKenney={() => setActiveTab('catalog')}
+                  compact
+                />
                 <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4`}>
                   {UI_KIT_PRESETS
                     .filter(preset => {
@@ -3762,6 +3977,8 @@ export function AssetBrowser() {
                           }
                           description={`Uploaded ${asset.type}`}
                           metaText={replaceTargetObjectId || selectedObjectId ? `Apply to Selected Object` : `Ready to Add`}
+                          onDownload={asset.url ? () => void handleDirectAssetDownload({ url: asset.url, name: asset.name }) : undefined}
+                          downloadTitle="Download uploaded asset file"
                           onSelect={() => {
                             const performAdd = () => {
                               if (replaceTargetObjectId && objects[replaceTargetObjectId]) {

@@ -77,9 +77,11 @@ export interface GlassModalProps {
   maxWidth?: string;
   hideHeader?: boolean;
   scrollKey?: string;
+  mobileSheet?: boolean;
+  variant?: 'dark' | 'light';
 }
 
-export function GlassModal({ isOpen, onClose, title, children, className, maxWidth = "max-w-lg", hideHeader = false, scrollKey }: GlassModalProps) {
+export function GlassModal({ isOpen, onClose, title, children, className, maxWidth = "max-w-lg", hideHeader = false, scrollKey, mobileSheet = false, variant = 'dark' }: GlassModalProps) {
   const openTimeRef = React.useRef<number>(0);
   const pointerDownOnBackdropRef = React.useRef<boolean>(false);
 
@@ -119,6 +121,8 @@ export function GlassModal({ isOpen, onClose, title, children, className, maxWid
 
   if (!isOpen && typeof document === 'undefined') return null;
 
+  const isLight = variant === 'light';
+
   const modalContent = (
     <AnimatePresence>
       {isOpen && (
@@ -126,32 +130,58 @@ export function GlassModal({ isOpen, onClose, title, children, className, maxWid
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[99999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto pointer-events-auto"
+          className={cn(
+            "fixed inset-0 z-[99999] bg-black/75 backdrop-blur-sm flex justify-center overflow-y-auto pointer-events-auto",
+            mobileSheet ? "items-end sm:items-center p-0 sm:p-4" : "items-center p-3 sm:p-4"
+          )}
           onPointerDown={handleBackdropPointerDown}
           onClick={handleBackdropClick}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            initial={mobileSheet ? { opacity: 0, y: 40 } : { opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 1, y: 0 }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className={cn("pointer-events-auto w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col min-h-0 my-auto overflow-hidden", maxWidth)}
+            exit={mobileSheet ? { opacity: 0, y: 40 } : { opacity: 0, scale: 1, y: 0 }}
+            transition={{ type: "spring", damping: 28, stiffness: 320 }}
+            className={cn(
+              "pointer-events-auto w-full flex flex-col min-h-0 overflow-hidden",
+              mobileSheet ? "max-h-[92dvh] sm:max-h-[90vh] sm:my-auto" : "max-h-[92vh] sm:max-h-[90vh] my-auto",
+              maxWidth
+            )}
             onPointerDown={(e) => {
               e.stopPropagation();
               pointerDownOnBackdropRef.current = false;
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <GlassCard variant="dark" className={cn("overflow-hidden border-t-white/20 flex flex-col rounded-2xl shadow-2xl", className)}>
+            <GlassCard
+              variant={isLight ? 'light' : 'dark'}
+              className={cn(
+                "overflow-hidden flex flex-col shadow-2xl",
+                mobileSheet ? "rounded-t-3xl rounded-b-none sm:rounded-2xl border-b-0 sm:border-b" : "rounded-2xl",
+                isLight ? "bg-white border-zinc-200 text-zinc-900" : "border-t-white/20",
+                className
+              )}
+            >
+              {mobileSheet && (
+                <div className={cn("flex justify-center pt-2.5 pb-1 sm:hidden shrink-0", isLight ? "bg-white" : "bg-[#111622]")}>
+                  <div className={cn("w-10 h-1 rounded-full", isLight ? "bg-zinc-300" : "bg-zinc-700")} />
+                </div>
+              )}
               {!hideHeader && (
-                <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-white/10 bg-black/20 shrink-0">
-                  <h3 className="font-bold text-base sm:text-lg text-white/90">{title}</h3>
+                <div className={cn(
+                  "flex items-center justify-between p-3.5 sm:p-4 border-b shrink-0",
+                  isLight ? "border-zinc-200 bg-zinc-50" : "border-white/10 bg-black/20"
+                )}>
+                  <h3 className={cn("font-bold text-base sm:text-lg", isLight ? "text-zinc-900" : "text-white/90")}>{title}</h3>
                   <button 
                     onClick={(e) => {
                       e.stopPropagation();
                       onClose();
                     }}
-                    className="p-1.5 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
+                    className={cn(
+                      "p-1.5 rounded-full transition-colors cursor-pointer",
+                      isLight ? "hover:bg-zinc-200 text-zinc-600 hover:text-zinc-900" : "hover:bg-white/10 text-white/70 hover:text-white"
+                    )}
                   >
                     <X size={18} />
                   </button>

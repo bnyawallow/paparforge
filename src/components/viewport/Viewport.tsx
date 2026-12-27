@@ -1,23 +1,63 @@
 import { playCachedAudio, globalAudioCache } from '../../lib/audioManager';
-import { PivotNormalizationService } from '../../lib/PivotNormalizationService';
+import { PivotNormalizationService, resolveModelOrientationEuler } from '../../lib/PivotNormalizationService';
 import { createSyntheticAnimationClip } from '../../utils/animationSynthesizer';
 import { cn } from '../../lib/utils';
 import React, { useRef, useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraController } from './CameraController';
+import { ViewportGestureHint } from './ViewportGestureHint';
 import { StudioFaceBust3D } from './face/StudioFaceBust3D';
 import { HybridStickerMesh3D } from './face/HybridStickerMesh3D';
+import { FaceWearable3D } from './face/FaceWearable3D';
+import { FaceEffect3D } from './face/FaceEffect3D';
+import { FaceSelectionHighlight3D } from './face/FaceSelectionHighlight3D';
+import {
+  createSoftGlowRectMaterial,
+  createSoftGlowSphereMaterial,
+  prefersReducedMotion,
+} from './SoftGlowHalo3D';
 import { StudioEnvironment } from './StudioEnvironment';
+import { isFaceTrackingMode } from '../../lib/face/faceLandmarks';
 import {
   EditorScaleReferenceCues,
   EditorGhostPlacementReticle,
   WorldTargetStage,
   InteractiveWorldSurfacePreviewStage,
 } from './placement/RealWorldPlacementEngine';
-import { OrbitControls, TransformControls, Grid, Text, useTexture, GizmoHelper, GizmoViewport, useGizmoContext, useAnimations, Html, Environment, ContactShadows, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import { OrbitControls, TransformControls, Grid, Text, useTexture, GizmoHelper, GizmoViewport, useGizmoContext, useAnimations, Html, Environment, Lightformer, ContactShadows, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { resolveSafeModelUrl, ModelSanitizeHints } from '../../lib/assets/modelUrlSanitizer';
-import { useSafeGLTF } from '../../lib/assets/safeGltfLoader';
+import { useSafeGLTF, registerSafeGLTFRenderer } from '../../lib/assets/safeGltfLoader';
+import { negotiateCameraStream } from '../../lib/cameraNegotiator';
+import {
+  getVideoTrackFromStream,
+  isTorchSupportedOnTrack,
+  setTrackTorchEnabled,
+  sampleVideoLuminance,
+} from '../../lib/cameraTorch';
+import {
+  createMediaPipeFaceLandmarker,
+  liveMediaPipeFaceState,
+  resetLiveMediaPipeFaceState,
+  updateLiveFacePoseFromMatrix,
+} from '../../lib/face/mediapipeFaceTracker';
+import { detectDeviceProfile } from '../../lib/deviceProfile';
+import { drawFaceDebugOverlay } from '../../lib/face/faceDebugCanvasRenderer';
+import {
+  clearWebGLAvailabilityCache,
+  clearWebGLContextLost,
+  GPUQualityTier,
+  markWebGLContextLost,
+  recordLiveWebGLRenderer,
+  releaseIdleOffscreenWebGLContexts,
+  isRendererContextHealthy,
+  isSoftwareWebGL,
+} from '../../lib/webglSafety';
+import {
+  captureCameraViewportThumbnail,
+  isGenericLogoThumbnail,
+  registerThumbnailCaptureFn,
+} from '../../lib/thumbnails/projectThumbnail';
 import { useEditorStore } from '../../store/useEditorStore';
 import { DEFAULT_ART_POSTER_TEXTURE } from '../../lib/arTargetTexture';
 import { SceneObject } from '../../types';
@@ -42,6 +82,7 @@ import {
 } from '../../lib/ar/targetSizing';
 
 import { SurfaceExperienceHUD } from './SurfaceExperienceHUD';
+import { WorldExperienceHUD } from './WorldExperienceHUD';
 import { FaceExperienceHUD } from './FaceExperienceHUD';
 import { TrackingPreviewHUD } from './TrackingPreviewHUD';
 import { SurfaceMetricDimensionOverlay } from './SurfaceMetricDimensionOverlay';
@@ -85,6 +126,9 @@ import {
   Link2,
   Star,
   X,
+  Trash2,
+  Flashlight,
+  FlashlightOff,
   ExternalLink,
   ChevronDown,
   ChevronRight,
@@ -908,27 +952,72 @@ function LoadedGLTFModel({
   
   const isBillboard = !!(properties?.billboard || properties?.lookAtCamera);
   const isOriginallyZUp = !!(properties?.isOriginallyZUp || properties?.isZUp || properties?.originallyZUp);
+  const orientationMode = typeof properties?.modelOrientationMode === 'string'
+    ? properties.modelOrientationMode
+    : 'auto';
 
-  // Clone scene so multiple model instances have independent animation/bone controllers
-  // Immediately reconcile and normalize glTF model root object to Z-up orientation upon instantiation
+  const orientationEuler = React.useMemo<[number, number, number]>(
+    () => resolveModelOrientationEuler(orientationMode, isBillboard, isOriginallyZUp),
+    [orientationMode, isBillboard, isOriginallyZUp]
+  );
+
+  // Clone scene cleanly so multiple instances have independent animation/bone controllers.
+  // Keep root transforms untouched so GLTF AnimationMixer clips can never tip the model flat.
   const clonedScene = React.useMemo(() => {
-    const cl = scene.clone();
-    cl.userData.__isGltfRoot = true;
-    PivotNormalizationService.reconcileGLTFZUpOrientation(cl, isBillboard, isOriginallyZUp);
-    PivotNormalizationService.normalizePivot(cl, isOriginallyZUp);
+    const cl = scene.clone(true);
+    cl.userData = { ...(cl.userData || {}), __isGltfRoot: true };
+    cl.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry?.morphAttributes) {
+        const count =
+          mesh.geometry.morphAttributes.position?.length ??
+          mesh.geometry.morphAttributes.normal?.length ??
+          mesh.geometry.morphAttributes.color?.length ??
+          0;
+        if (count > 0 && (!mesh.morphTargetInfluences || mesh.morphTargetInfluences.length !== count)) {
+          mesh.updateMorphTargets();
+          if (!mesh.morphTargetInfluences) {
+            mesh.morphTargetInfluences = new Array(count).fill(0);
+          }
+        }
+      }
+    });
+    cl.position.set(0, 0, 0);
+    cl.rotation.set(0, 0, 0);
+    cl.updateMatrix();
+    cl.updateMatrixWorld(true);
     return cl;
-  }, [scene, isBillboard, isOriginallyZUp]);
+  }, [scene]);
 
-  // Intelligent scaling & centering calculation to fit model inside Image Target frame and normalize scale
+  // Compute upright scale factor and bottom-center grounding offset after applying orientationEuler
   const { scaleFactor, offsetVector } = React.useMemo(() => {
     if (!clonedScene) return { scaleFactor: 1, offsetVector: new THREE.Vector3(0, 0, 0) };
 
-    // Originally Z-up assets are instantiated without transform changes to avoid issues
-    if (isOriginallyZUp && properties?.preserveOriginalTransforms) {
+    // Originally Z-up assets that explicitly opt into native transforms skip normalization
+    if (orientationMode === 'auto' && isOriginallyZUp && properties?.preserveOriginalTransforms) {
       return { scaleFactor: 1, offsetVector: new THREE.Vector3(0, 0, 0) };
     }
 
-    const bbox = new THREE.Box3().setFromObject(clonedScene);
+    const measureRoot = new THREE.Group();
+    const rotGroup = new THREE.Group();
+    rotGroup.rotation.set(orientationEuler[0], orientationEuler[1], orientationEuler[2]);
+    const prevParent = clonedScene.parent;
+    const prevPos = clonedScene.position.clone();
+    const prevRot = clonedScene.rotation.clone();
+    rotGroup.add(clonedScene);
+    measureRoot.add(rotGroup);
+    measureRoot.updateMatrixWorld(true);
+
+    const bbox = new THREE.Box3().setFromObject(measureRoot);
+
+    // Detach back safely so React Three Fiber owns the primitive lifecycle
+    rotGroup.remove(clonedScene);
+    clonedScene.position.copy(prevPos);
+    clonedScene.rotation.copy(prevRot);
+    if (prevParent) {
+      prevParent.add(clonedScene);
+    }
+
     if (bbox.isEmpty()) {
       return { scaleFactor: 1, offsetVector: new THREE.Vector3(0, 0, 0) };
     }
@@ -949,14 +1038,14 @@ function LoadedGLTFModel({
       faceRatioOverride
     );
 
-    // Offset center so the model's bottom center sits exactly at the pivot origin (0, 0, 0)
+    // Offset center so the oriented model's bottom center sits exactly at the pivot origin (0, 0, 0)
     const center = new THREE.Vector3();
     bbox.getCenter(center);
     // In Z-up coordinate system, bbox.min.z is the base/bottom of the model
     const offset = new THREE.Vector3(-center.x, -center.y, -bbox.min.z);
 
     return { scaleFactor: factor, offsetVector: offset };
-  }, [clonedScene, isOriginallyZUp, properties?.preserveOriginalTransforms, properties?.faceWidthRatio]);
+  }, [clonedScene, orientationEuler, orientationMode, isOriginallyZUp, properties?.preserveOriginalTransforms, properties?.faceWidthRatio]);
 
   // Compute effective animations: includes native glTF skeletal clips plus synthesized keyframe clips
   // for any configured, discovered, or event-driven animation clips (e.g. VisorOpen, HUDScan, Spin, Flex)
@@ -1723,13 +1812,16 @@ function LoadedGLTFModel({
 
   return (
     <group scale={[scaleFactor, scaleFactor, scaleFactor]}>
-      <primitive 
-        ref={group} 
-        object={clonedScene} 
-        position={[offsetVector.x, offsetVector.y, offsetVector.z]} 
-        onClick={handleModelClick}
-        onDoubleClick={handleSubMeshDoubleClick}
-      />
+      <group position={[offsetVector.x, offsetVector.y, offsetVector.z]}>
+        <group rotation={orientationEuler}>
+          <primitive 
+            ref={group} 
+            object={clonedScene} 
+            onClick={handleModelClick}
+            onDoubleClick={handleSubMeshDoubleClick}
+          />
+        </group>
+      </group>
     </group>
   );
 }
@@ -1830,9 +1922,11 @@ function FaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
 
 function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
   const settings = useEditorStore(state => state.settings);
+  const editorTheme = useEditorStore(state => state.editorTheme);
   const selectObject = useEditorStore(state => state.selectObject);
   const isPreviewMode = useEditorStore(state => state.isPreviewMode);
 
+  const isLight = editorTheme === 'light';
   const orientation = obj.properties?.surfaceOrientation || settings.surfaceOrientation || 'horizontal';
   const gridSize = obj.properties?.surfaceGridSize || settings.surfaceGridSize || 2;
   const showGrid = obj.properties?.showGrid ?? settings.surfaceShowGrid ?? true;
@@ -1841,6 +1935,12 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
   const shadowOpacity = settings.shadowIntensity ?? 0.45;
 
   const isVertical = orientation === 'vertical';
+  const slabColor = isLight ? '#eef2f6' : '#131924';
+  const wallColor = isLight ? '#f4f6fa' : '#161c28';
+  const gridMajor = isLight ? '#047857' : '#10b981';
+  const gridMinor = isLight ? '#cbd5e1' : '#1e293b';
+  const borderAccent = isLight ? '#059669' : '#10b981';
+  const slabHalf = gridSize / 2;
 
   return (
     <group 
@@ -1854,41 +1954,69 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
         }
       }}
     >
-      {/* 1. Matte Architectural Studio Surface Disc & Contact Shadow Receiver */}
-      <mesh
-        position={[0, 0, -0.004]}
-        rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
-        receiveShadow={receiveShadows}
-      >
-        <circleGeometry args={[Math.max(1.8, gridSize * 1.15), 64]} />
-        <meshStandardMaterial color="#111318" roughness={0.9} metalness={0.06} transparent opacity={0.82} />
-      </mesh>
+      {/* 1. Architectural Surface Studio Slab (Tabletop/Floor) OR Gallery Wall Panel */}
+      {isVertical ? (
+        <group>
+          <mesh position={[0, 0.015, 0]} rotation={[Math.PI / 2, 0, 0]} receiveShadow={receiveShadows}>
+            <boxGeometry args={[gridSize * 1.12, gridSize * 0.8, 0.03]} />
+            <meshStandardMaterial color={wallColor} roughness={0.92} metalness={0.04} />
+          </mesh>
+          {/* Baseboard trim */}
+          <mesh position={[0, 0.03, -gridSize * 0.4 - 0.025]} receiveShadow>
+            <boxGeometry args={[gridSize * 1.14, 0.05, 0.05]} />
+            <meshStandardMaterial color={isLight ? '#cbd5e1' : '#1e293b'} roughness={0.85} />
+          </mesh>
+        </group>
+      ) : (
+        <group>
+          <mesh position={[0, 0, -0.012]} receiveShadow={receiveShadows}>
+            <boxGeometry args={[gridSize + 0.16, gridSize + 0.16, 0.02]} />
+            <meshStandardMaterial color={slabColor} roughness={0.9} metalness={0.05} />
+          </mesh>
+          {/* Subtle Emerald Studio Bevel Perimeter */}
+          {!isPreviewMode && (
+            <group position={[0, 0, 0.001]}>
+              {[
+                { pos: [0, slabHalf + 0.08, 0] as [number, number, number], size: [gridSize + 0.18, 0.016] as [number, number] },
+                { pos: [0, -(slabHalf + 0.08), 0] as [number, number, number], size: [gridSize + 0.18, 0.016] as [number, number] },
+                { pos: [slabHalf + 0.08, 0, 0] as [number, number, number], size: [0.016, gridSize + 0.18] as [number, number] },
+                { pos: [-(slabHalf + 0.08), 0, 0] as [number, number, number], size: [0.016, gridSize + 0.18] as [number, number] },
+              ].map((edge, i) => (
+                <mesh key={i} position={edge.pos}>
+                  <planeGeometry args={edge.size} />
+                  <meshBasicMaterial color={borderAccent} transparent opacity={0.55} side={THREE.DoubleSide} />
+                </mesh>
+              ))}
+            </group>
+          )}
+        </group>
+      )}
       <mesh 
         position={[0, 0, -0.001]} 
         rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
         receiveShadow={receiveShadows}
       >
-        <planeGeometry args={[gridSize * 3, gridSize * 3]} />
+        <planeGeometry args={[gridSize * 2.5, gridSize * 2.5]} />
         <shadowMaterial opacity={shadowOpacity} depthWrite={true} />
       </mesh>
 
-      {/* Optional Architectural Vertical Wall Reference Panel */}
-      {(orientation === 'vertical' || orientation === 'any') && !isPreviewMode && (
-        <group position={[0, orientation === 'any' ? gridSize * 0.55 : 0, orientation === 'any' ? gridSize * 0.38 : 0]}>
+      {/* Secondary vertical mounting guide when orientation is 'any' */}
+      {orientation === 'any' && !isPreviewMode && (
+        <group position={[0, gridSize * 0.55, gridSize * 0.38]}>
           <mesh rotation={[Math.PI / 2, 0, 0]} receiveShadow>
             <planeGeometry args={[gridSize * 1.1, gridSize * 0.76]} />
-            <meshStandardMaterial color="#151921" roughness={0.92} transparent opacity={0.32} side={THREE.DoubleSide} />
+            <meshStandardMaterial color={wallColor} roughness={0.92} transparent opacity={0.42} side={THREE.DoubleSide} />
           </mesh>
           <mesh rotation={[Math.PI / 2, 0, 0]}>
             <ringGeometry args={[0.16, 0.175, 32]} />
-            <meshBasicMaterial color="#10b981" transparent opacity={0.35} side={THREE.DoubleSide} />
+            <meshBasicMaterial color={borderAccent} transparent opacity={0.45} side={THREE.DoubleSide} />
           </mesh>
         </group>
       )}
 
       {/* 2. Physical Surface Depth Occluder Plane */}
       <mesh 
-        position={[0, 0, -0.006]} 
+        position={[0, 0, -0.025]} 
         rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
         renderOrder={-1}
       >
@@ -1900,29 +2028,37 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
       {showGrid && !isPreviewMode && (
         <group rotation={isVertical ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
           <gridHelper 
-            args={[gridSize, Math.round(gridSize * 4), '#10b981', '#1f2937']} 
+            args={[gridSize, Math.round(gridSize * 4), gridMajor, gridMinor]} 
             rotation={[Math.PI / 2, 0, 0]} 
-            position={[0, 0, 0]}
+            position={[0, 0, 0.002]}
           />
 
-          {/* Subtle radial metric guide rings */}
-          {[0.5, 1.0].filter((r) => r <= gridSize / 2 + 0.1).map((r) => (
-            <mesh key={r} position={[0, 0, 0.0015]}>
-              <ringGeometry args={[r - 0.006, r + 0.006, 64]} />
-              <meshBasicMaterial color="#10b981" transparent opacity={0.28} side={THREE.DoubleSide} />
+          {/* Tight planar snap crosshair & metric ring */}
+          {[0.25, 0.5, 1.0].filter((r) => r <= gridSize / 2 + 0.05).map((r) => (
+            <mesh key={r} position={[0, 0, 0.0025]}>
+              <ringGeometry args={[r - 0.005, r + 0.005, 64]} />
+              <meshBasicMaterial color={borderAccent} transparent opacity={r === 0.5 ? 0.36 : 0.22} side={THREE.DoubleSide} />
             </mesh>
           ))}
 
           {/* Metric Axis Ruler Markings */}
           {[-gridSize / 2, gridSize / 2].map((coord, idx) => (
             <React.Fragment key={idx}>
-              <Html position={[coord, 0, 0.01]} center>
-                <div className="px-1.5 py-0.5 rounded bg-zinc-950/90 border border-emerald-500/30 text-emerald-300 text-[9px] font-mono tabular-nums pointer-events-none select-none">
+              <Html position={[coord, 0, 0.015]} center>
+                <div className={`px-1.5 py-0.5 rounded border text-[9px] font-mono tabular-nums pointer-events-none select-none ${
+                  isLight
+                    ? 'bg-white/94 border-[#A7F3D0] text-[#047857]'
+                    : 'bg-[#0B0F17]/90 border-emerald-500/35 text-emerald-300'
+                }`}>
                   {coord > 0 ? `+${coord.toFixed(1)}m` : `${coord.toFixed(1)}m`}
                 </div>
               </Html>
-              <Html position={[0, coord, 0.01]} center>
-                <div className="px-1.5 py-0.5 rounded bg-zinc-950/90 border border-emerald-500/30 text-emerald-300 text-[9px] font-mono tabular-nums pointer-events-none select-none">
+              <Html position={[0, coord, 0.015]} center>
+                <div className={`px-1.5 py-0.5 rounded border text-[9px] font-mono tabular-nums pointer-events-none select-none ${
+                  isLight
+                    ? 'bg-white/94 border-[#A7F3D0] text-[#047857]'
+                    : 'bg-[#0B0F17]/90 border-emerald-500/35 text-emerald-300'
+                }`}>
                   {coord > 0 ? `+${coord.toFixed(1)}m` : `${coord.toFixed(1)}m`}
                 </div>
               </Html>
@@ -1996,11 +2132,16 @@ function SurfaceTarget3DRenderer({ obj }: { obj: SceneObject }) {
 }
 
 function ImageTargetRenderer({ obj }: { obj: SceneObject }) {
-  const trackingMode = useEditorStore(state => state.settings.trackingMode);
+  const settings = useEditorStore(state => state.settings);
+  const objects = useEditorStore(state => state.objects);
+  const activeSceneTargetType = useEditorStore(state => {
+    const id = state.activeSceneId;
+    return id && state.scenes?.[id] ? state.scenes[id].targetType : null;
+  });
   if (!obj || !obj.properties) return null;
-  const isFace = obj.properties?.targetType === 'face' || (trackingMode === 'face' && obj.properties?.targetType !== 'image');
-  const isSurface = obj.properties?.targetType === 'surface' || (trackingMode === 'surface' && obj.properties?.targetType !== 'face' && obj.properties?.targetType !== 'image');
-  const isWorld = obj.properties?.targetType === 'world' || (trackingMode === 'world' && obj.properties?.targetType !== 'face' && obj.properties?.targetType !== 'image' && obj.properties?.targetType !== 'surface');
+  const isFace = obj.properties?.targetType === 'face' || (isFaceTrackingMode(settings, objects, activeSceneTargetType) && obj.properties?.targetType !== 'image');
+  const isSurface = obj.properties?.targetType === 'surface' || (settings.trackingMode === 'surface' && obj.properties?.targetType !== 'face' && obj.properties?.targetType !== 'image');
+  const isWorld = obj.properties?.targetType === 'world' || (settings.trackingMode === 'world' && obj.properties?.targetType !== 'face' && obj.properties?.targetType !== 'image' && obj.properties?.targetType !== 'surface');
 
   if (isFace) {
     return <FaceTarget3DRenderer obj={obj} />;
@@ -2570,38 +2711,37 @@ function PerformanceTracker() {
   const fpsRef = useRef(60);
   const frameCount = useRef(0);
   const lastTime = useRef(performance.now());
-  
+  const lastScaleAdjust = useRef(performance.now());
+  const isSoftware = isSoftwareWebGL();
+
   useFrame(() => {
     frameCount.current++;
     const now = performance.now();
-    if (now >= lastTime.current + 500) { // update every 500ms
+    if (now >= lastTime.current + 500) {
       const fps = Math.round((frameCount.current * 1000) / (now - lastTime.current));
       fpsRef.current = fps;
       frameCount.current = 0;
       lastTime.current = now;
-      
-      // Update DOM directly for ultra performance (no React re-renders)
+
       const fpsEl = document.getElementById('perf-fps');
       const callsEl = document.getElementById('perf-calls');
       const geoEl = document.getElementById('perf-geometries');
       const texEl = document.getElementById('perf-textures');
       const memEl = document.getElementById('perf-memory');
-      
+
       if (fpsEl) {
         fpsEl.textContent = `${fps}`;
-        // Color code FPS
         if (fps >= 50) {
           fpsEl.className = "text-sm font-bold font-mono text-green-400";
         } else if (fps >= 30) {
           fpsEl.className = "text-sm font-bold font-mono text-yellow-400";
         } else {
-          fpsEl.className = "text-sm font-bold font-mono text-red-500 animate-pulse";
+          fpsEl.className = "text-sm font-bold font-mono text-red-500";
         }
       }
       if (callsEl) {
         const calls = gl.info.render.calls;
         callsEl.textContent = `${calls}`;
-        // Color code Draw Calls (warn if > 50 for mobile)
         if (calls <= 50) {
           callsEl.className = "text-sm font-bold font-mono text-blue-400";
         } else if (calls <= 100) {
@@ -2612,40 +2752,40 @@ function PerformanceTracker() {
       }
       if (geoEl) geoEl.textContent = `${gl.info.memory.geometries}`;
       if (texEl) texEl.textContent = `${gl.info.memory.textures}`;
-      
+
       if (memEl) {
-        // Retrieve memory if available
         const memory = (performance as any).memory;
         if (memory) {
           const usedMB = Math.round(memory.usedJSHeapSize / (1024 * 1024));
           memEl.textContent = `${usedMB} MB`;
         } else {
-          // Fallback estimated GPU footprint
           const estMem = Math.round((gl.info.memory.geometries * 0.15 + gl.info.memory.textures * 2.5) * 10) / 10;
           memEl.textContent = `${estMem} MB (est)`;
         }
       }
 
-      // Dynamic Resolution Scaling to optimize render loop and improve UI responsiveness
-      try {
-        if (fps < 45) {
-          // Drop pixel ratio to save GPU fill rate and keep UI fluid
-          const currentRatio = gl.getPixelRatio();
-          if (currentRatio > 0.8) {
-            gl.setPixelRatio(Math.max(0.75, currentRatio - 0.15));
-            console.log(`[Perf Optimizer] Dynamic Resolution Scaled Down. Pixel Ratio: ${gl.getPixelRatio().toFixed(2)}`);
+      // Hysteresis-guarded DPR scaling: skip on software WebGL & during active gizmo drags
+      if (!isSoftware && !isTransformDragging && now - lastScaleAdjust.current > 3000) {
+        try {
+          const raw = gl.getContext();
+          if (!raw || raw.isContextLost()) return;
+          if (fps < 36) {
+            const currentRatio = gl.getPixelRatio();
+            if (currentRatio > 0.85) {
+              gl.setPixelRatio(Math.max(0.75, currentRatio - 0.15));
+              lastScaleAdjust.current = now;
+            }
+          } else if (fps > 56) {
+            const currentRatio = gl.getPixelRatio();
+            const maxRatio = Math.min(1.5, window.devicePixelRatio || 1);
+            if (currentRatio < maxRatio - 0.05) {
+              gl.setPixelRatio(Math.min(maxRatio, currentRatio + 0.1));
+              lastScaleAdjust.current = now;
+            }
           }
-        } else if (fps > 55) {
-          // Safely scale up pixel ratio when performance is healthy and stable
-          const currentRatio = gl.getPixelRatio();
-          const maxRatio = Math.min(2, window.devicePixelRatio || 1);
-          if (currentRatio < maxRatio) {
-            gl.setPixelRatio(Math.min(maxRatio, currentRatio + 0.1));
-            console.log(`[Perf Optimizer] Dynamic Resolution Scaled Up. Pixel Ratio: ${gl.getPixelRatio().toFixed(2)}`);
-          }
+        } catch {
+          // ignore transient resize error
         }
-      } catch (err) {
-        console.warn('Dynamic resolution scaling failed:', err);
       }
     }
   });
@@ -4402,6 +4542,12 @@ function ObjectRenderer({ id }: { id: string }) {
           </mesh>
         );
       case 'model': {
+        if (obj.properties?.faceWearableKind) {
+          return <FaceWearable3D obj={obj} />;
+        }
+        if (obj.properties?.faceEffectKind) {
+          return <FaceEffect3D obj={obj} />;
+        }
         const effectiveModelUrl = obj.properties.url || obj.properties.modelUrl || '';
         const modelProps = {
           ...obj.properties,
@@ -4726,87 +4872,100 @@ function ThumbnailCapturer() {
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
   const currentProjectId = useEditorStore((state) => state.currentProjectId);
+  const activeSceneId = useEditorStore((state) => state.activeSceneId);
   const lastSavedTime = useEditorStore((state) => state.lastSavedTime);
+  const isPreviewMode = useEditorStore((state) => state.isPreviewMode);
   const updateProjectThumbnail = useEditorStore((state) => state.updateProjectThumbnail);
-  const lastCapturedTime = useRef<number | null>(null);
 
-  useEffect(() => {
-    const project = useEditorStore.getState().projectsList.find(p => p.id === currentProjectId);
-    const needsInitialSnapshot = project && !project.thumbnail;
+  const lastCapturedSaveRef = useRef<number | null>(null);
+  const lastCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3());
+  const lastCamQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion());
+  const camDirtySinceRef = useRef<number | null>(null);
+  const camInitRef = useRef(false);
 
-    if ((lastSavedTime && lastSavedTime !== lastCapturedTime.current) || needsInitialSnapshot) {
-      if (lastSavedTime) lastCapturedTime.current = lastSavedTime;
-      const timer = setTimeout(() => {
-        try {
-          // Save camera state
-          const origPos = camera.position.clone();
-          const origQuat = camera.quaternion.clone();
-
-          // Calculate bounding box containing all visible meshes/objects
-          const box = new THREE.Box3();
-          let count = 0;
-
-          scene.traverse((node) => {
-            if (
-              node.visible &&
-              (node as THREE.Mesh).isMesh &&
-              !node.name.includes('gizmo') &&
-              !node.name.includes('grid') &&
-              !node.name.includes('Transform') &&
-              !node.name.includes('reticle') &&
-              !node.name.includes('helper') &&
-              node.type !== 'LineSegments'
-            ) {
-              box.expandByObject(node);
-              count++;
-            }
-          });
-
-          if (count === 0 || box.isEmpty()) {
-            box.setFromCenterAndSize(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1.5, 1.5, 1.5));
-          }
-
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-          const size = new THREE.Vector3();
-          box.getSize(size);
-
-          const maxDim = Math.max(size.x, size.y, size.z, 0.5);
-
-          // Compute distance to frame all objects comfortably within camera FOV
-          let distance = 2.0;
-          if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
-            const perspCam = camera as THREE.PerspectiveCamera;
-            const fovRad = (perspCam.fov * Math.PI) / 180;
-            distance = Math.abs(maxDim / (2 * Math.tan(fovRad / 2))) * 1.35;
-          }
-          distance = Math.max(distance, 1.2);
-
-          // Position camera looking at box center from a nice diagonal view angle
-          const offset = new THREE.Vector3(0.5, 0.4, 0.85).normalize().multiplyScalar(distance);
-          camera.position.copy(center).add(offset);
-          camera.lookAt(center);
-          camera.updateMatrixWorld(true);
-
-          // Render framed snapshot
-          gl.render(scene, camera);
-          const dataUrl = gl.domElement.toDataURL('image/jpeg', 0.6);
-
-          // Restore original camera position and rotation immediately
-          camera.position.copy(origPos);
-          camera.quaternion.copy(origQuat);
-          camera.updateMatrixWorld(true);
-
-          if (dataUrl && dataUrl.length > 100) {
-            updateProjectThumbnail(currentProjectId, dataUrl);
-          }
-        } catch (e) {
-          console.error('Failed to capture framed thumbnail:', e);
-        }
-      }, 150);
-      return () => clearTimeout(timer);
+  const captureAndStore = useCallback(() => {
+    if (isPreviewMode || !currentProjectId || !isRendererContextHealthy(gl)) return null;
+    const dataUrl = captureCameraViewportThumbnail(gl, scene, camera);
+    if (dataUrl) {
+      updateProjectThumbnail(currentProjectId, dataUrl, activeSceneId);
     }
-  }, [lastSavedTime, gl, scene, camera, currentProjectId, updateProjectThumbnail]);
+    return dataUrl;
+  }, [gl, scene, camera, currentProjectId, activeSceneId, isPreviewMode, updateProjectThumbnail]);
+
+  // Register synchronous capture bridge for closeProject, loadScene, createScene, and saveCurrentProject
+  useEffect(() => {
+    if (isPreviewMode) {
+      registerThumbnailCaptureFn(null);
+      return;
+    }
+    registerThumbnailCaptureFn(() => {
+      if (!isRendererContextHealthy(gl)) return null;
+      return captureCameraViewportThumbnail(gl, scene, camera);
+    });
+    return () => {
+      registerThumbnailCaptureFn(null);
+    };
+  }, [gl, scene, camera, isPreviewMode]);
+
+  // Capture exact camera view after save or once after initial render if only a generic/missing thumbnail exists
+  useEffect(() => {
+    if (isPreviewMode || !currentProjectId) return;
+    const state = useEditorStore.getState();
+    const project = state.projectsList.find((p) => p.id === currentProjectId);
+    const activeScene = state.scenes[activeSceneId];
+    const needsInitialSnapshot =
+      isGenericLogoThumbnail(project?.thumbnail) || isGenericLogoThumbnail(activeScene?.thumbnail);
+    const saveChanged = Boolean(lastSavedTime && lastSavedTime !== lastCapturedSaveRef.current);
+
+    if (!saveChanged && !needsInitialSnapshot) return;
+    if (saveChanged && lastSavedTime) lastCapturedSaveRef.current = lastSavedTime;
+
+    const timer = setTimeout(() => {
+      captureAndStore();
+    }, saveChanged ? 280 : 900);
+
+    return () => clearTimeout(timer);
+  }, [lastSavedTime, currentProjectId, activeSceneId, isPreviewMode, captureAndStore]);
+
+  // Capture on page hide / tab close so the last open camera view persists across refreshes
+  useEffect(() => {
+    const handleUnload = () => {
+      if (!isPreviewMode) captureAndStore();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden' && !isPreviewMode) {
+        captureAndStore();
+      }
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isPreviewMode, captureAndStore]);
+
+  // Capture cleanly after the user finishes orbiting/panning/zooming and pauses for 1.4s
+  useFrame(() => {
+    if (isPreviewMode || !currentProjectId) return;
+    if (!camInitRef.current) {
+      lastCamPosRef.current.copy(camera.position);
+      lastCamQuatRef.current.copy(camera.quaternion);
+      camInitRef.current = true;
+      return;
+    }
+
+    const posDelta = lastCamPosRef.current.distanceToSquared(camera.position);
+    const quatDelta = 1 - Math.abs(lastCamQuatRef.current.dot(camera.quaternion));
+    if (posDelta > 0.0001 || quatDelta > 0.0001) {
+      lastCamPosRef.current.copy(camera.position);
+      lastCamQuatRef.current.copy(camera.quaternion);
+      camDirtySinceRef.current = performance.now();
+    } else if (camDirtySinceRef.current !== null && performance.now() - camDirtySinceRef.current > 1400) {
+      camDirtySinceRef.current = null;
+      captureAndStore();
+    }
+  });
 
   return null;
 }
@@ -5715,9 +5874,16 @@ function SelectionHighlight3D() {
   const { scene } = useThree();
   const selectedObjectIds = useEditorStore(state => state.selectedObjectIds);
   const objects = useEditorStore(state => state.objects);
+  const settings = useEditorStore(state => state.settings);
+  const activeSceneTargetType = useEditorStore(state => {
+    const id = state.activeSceneId;
+    return id && state.scenes?.[id] ? state.scenes[id].targetType : null;
+  });
   const isPreviewMode = useEditorStore(state => state.isPreviewMode);
 
   if (isPreviewMode || !selectedObjectIds || selectedObjectIds.length === 0) return null;
+
+  const isFaceMode = isFaceTrackingMode(settings, objects, activeSceneTargetType);
 
   return (
     <>
@@ -5729,6 +5895,9 @@ function SelectionHighlight3D() {
         const target = scene.getObjectByName(id);
         if (!target || !isObjectInScene(target, scene)) return null;
 
+        if (isFaceMode) {
+          return <FaceSelectionHighlight3D key={id} obj={obj} target={target} />;
+        }
         return <SingleObjectHighlight key={id} id={id} obj={obj} target={target} />;
       })}
     </>
@@ -5762,6 +5931,13 @@ function getRadialGlowTexture(hexColor: string): THREE.CanvasTexture | null {
   return tex;
 }
 
+function disposeRadialGlowTextures() {
+  Object.keys(_glowTextureCache).forEach((key) => {
+    _glowTextureCache[key]?.dispose();
+    delete _glowTextureCache[key];
+  });
+}
+
 function findChildByIndexPath(root: THREE.Object3D, indexPath: string): THREE.Object3D | null {
   const parts = indexPath.split('-').map(Number);
   let cur: THREE.Object3D | null = root;
@@ -5773,6 +5949,84 @@ function findChildByIndexPath(root: THREE.Object3D, indexPath: string): THREE.Ob
   return cur;
 }
 
+// Reusable scratchpads & unit geometries for zero-allocation selection highlights
+const _hlBox = new THREE.Box3();
+const _hlCenter = new THREE.Vector3();
+const _hlSize = new THREE.Vector3();
+
+function SelectedFaceOverlayHUD() {
+  const selectedFaceOverlay = useEditorStore((state) => state.selectedFaceOverlay);
+  const selectFaceOverlay = useEditorStore((state) => state.selectFaceOverlay);
+  const clearFaceOverlay = useEditorStore((state) => state.clearFaceOverlay);
+  const settings = useEditorStore((state) => state.settings);
+  const editorTheme = useEditorStore((state) => state.editorTheme);
+  const isPreviewMode = useEditorStore((state) => state.isPreviewMode);
+
+  if (isPreviewMode || !selectedFaceOverlay) return null;
+
+  const isLight = editorTheme === 'light';
+  const layerLabel =
+    selectedFaceOverlay === 'mask'
+      ? settings.faceMaskName || 'Full Face Mask'
+      : selectedFaceOverlay === 'beauty'
+        ? settings.faceBeautyName || 'Beauty Filter'
+        : 'UV Face Paint';
+  const layerKind =
+    selectedFaceOverlay === 'mask'
+      ? 'Mask Layer'
+      : selectedFaceOverlay === 'beauty'
+        ? 'Beauty Layer'
+        : 'Paint Layer';
+
+  return (
+    <div className="absolute top-14 sm:top-3.5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto select-none">
+      <div
+        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border shadow-xl backdrop-blur-md text-xs ${
+          isLight
+            ? 'bg-white/95 border-[#0E7490]/35 text-slate-800 shadow-slate-900/10'
+            : 'bg-[#101622]/95 border-[#22D3EE]/35 text-slate-100 shadow-black/50'
+        }`}
+      >
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${
+            isLight ? 'bg-[#0E7490]' : 'bg-[#22D3EE]'
+          }`}
+        />
+        <div className="flex items-baseline gap-1.5 min-w-0">
+          <span className="font-semibold truncate max-w-[160px]">{layerLabel}</span>
+          <span className={`text-[10px] hidden sm:inline ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+            {layerKind} · Del
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => clearFaceOverlay(selectedFaceOverlay)}
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-medium cursor-pointer transition-colors ${
+            isLight
+              ? 'border-red-200 bg-red-50 hover:bg-red-100 text-red-700'
+              : 'border-red-500/35 bg-red-500/15 hover:bg-red-500/25 text-red-300'
+          }`}
+          title={`Remove ${layerLabel}`}
+        >
+          <Trash2 size={11} />
+          <span>Remove</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => selectFaceOverlay(null)}
+          className={`p-1 rounded-lg cursor-pointer transition-colors ${
+            isLight ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-800' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+          }`}
+          title="Deselect overlay"
+          aria-label="Deselect overlay"
+        >
+          <X size={12} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObject; target: THREE.Object3D }) {
   const editorTheme = useEditorStore((state) => state.editorTheme);
   const selectedObjectIds = useEditorStore((state) => state.selectedObjectIds);
@@ -5780,14 +6034,60 @@ function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObje
   const isLocked = Boolean(obj.locked);
   const subPath = obj.properties?.selectedSubObjectPath as string | null | undefined;
 
-  const [bounds, setBounds] = useState<{ center: [number, number, number]; size: [number, number, number]; minZ: number; is2D: boolean } | null>(null);
-  const prevRef = useRef<{ cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; minZ: number; is2D: boolean } | null>(null);
+  const isLight = editorTheme === 'light';
+  const accentHex = isLocked
+    ? (isLight ? '#b45309' : '#fbbf24')
+    : subPath
+      ? (isLight ? '#0e7490' : '#22d3ee')
+      : (isLight ? '#1d4ed8' : '#60a5fa');
 
-  useFrame(() => {
+  const baseOpacity = isPrimary ? (isLight ? 0.5 : 0.68) : 0.3;
+
+  const flatHaloRef = useRef<THREE.Mesh>(null);
+  const sphereHaloRef = useRef<THREE.Mesh>(null);
+  const reducedMotionRef = useRef(false);
+
+  const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 28, 20), []);
+  const planeGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+
+  const sphereHaloMat = useMemo(
+    () => createSoftGlowSphereMaterial(accentHex, isLight, baseOpacity, 2.45),
+    [accentHex, isLight, baseOpacity]
+  );
+  const flatHaloMat = useMemo(
+    () => createSoftGlowRectMaterial(accentHex, isLight, baseOpacity),
+    [accentHex, isLight, baseOpacity]
+  );
+
+  useEffect(() => {
+    reducedMotionRef.current = prefersReducedMotion();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      sphereGeo.dispose();
+      planeGeo.dispose();
+    };
+  }, [sphereGeo, planeGeo]);
+
+  useEffect(() => {
+    return () => {
+      sphereHaloMat.dispose();
+      flatHaloMat.dispose();
+    };
+  }, [sphereHaloMat, flatHaloMat]);
+
+  useFrame((state) => {
     if (!target) return;
+
+    const pulse = reducedMotionRef.current
+      ? 1.0
+      : 0.9 + 0.1 * Math.sin(state.clock.getElapsedTime() * 2.2);
+    sphereHaloMat.uniforms.uOpacity.value = baseOpacity * pulse;
+    flatHaloMat.uniforms.uOpacity.value = baseOpacity * pulse;
+
     let measureTarget: THREE.Object3D = target;
     if (subPath && obj.type === 'model') {
-      // Try locating the active sub-mesh inside the loaded model subtree
       let found: THREE.Object3D | null = null;
       target.traverse((node) => {
         if (!found && node.userData && node.userData.__isGltfRoot) {
@@ -5803,159 +6103,69 @@ function SingleObjectHighlight({ id, obj, target }: { id: string; obj: SceneObje
       if (found) measureTarget = found;
     }
 
-    const box = new THREE.Box3().setFromObject(measureTarget);
-    if (box.isEmpty()) return;
+    _hlBox.setFromObject(measureTarget);
+    if (_hlBox.isEmpty()) {
+      if (flatHaloRef.current) flatHaloRef.current.visible = false;
+      if (sphereHaloRef.current) sphereHaloRef.current.visible = false;
+      return;
+    }
 
-    const center = new THREE.Vector3();
-    const size = new THREE.Vector3();
-    box.getCenter(center);
-    box.getSize(size);
+    _hlBox.getCenter(_hlCenter);
+    _hlBox.getSize(_hlSize);
 
     const is2D =
       ['plane', 'circle', 'image', 'imageTarget', 'text', 'button', 'icon2d', 'hudText', 'hudButton', 'hudImage', 'hudEmbed'].includes(obj.type) ||
       (obj.type === 'youtube' && obj.properties?.displayMode !== '3d') ||
-      size.z < 0.035;
+      _hlSize.z < 0.035;
 
-    size.x = Math.max(size.x, 0.08);
-    size.y = Math.max(size.y, 0.08);
-    size.z = is2D ? 0.002 : Math.max(size.z, 0.04);
+    const sx = Math.max(_hlSize.x, 0.08);
+    const sy = Math.max(_hlSize.y, 0.08);
+    const sz = Math.max(_hlSize.z, 0.08);
 
-    const prev = prevRef.current;
-    if (
-      !prev ||
-      prev.is2D !== is2D ||
-      Math.abs(prev.cx - center.x) > 0.002 ||
-      Math.abs(prev.cy - center.y) > 0.002 ||
-      Math.abs(prev.cz - center.z) > 0.002 ||
-      Math.abs(prev.sx - size.x) > 0.002 ||
-      Math.abs(prev.sy - size.y) > 0.002 ||
-      Math.abs(prev.sz - size.z) > 0.002 ||
-      Math.abs(prev.minZ - box.min.z) > 0.002
-    ) {
-      prevRef.current = {
-        cx: center.x,
-        cy: center.y,
-        cz: center.z,
-        sx: size.x,
-        sy: size.y,
-        sz: size.z,
-        minZ: box.min.z,
-        is2D,
-      };
-      setBounds({
-        center: [center.x, center.y, center.z],
-        size: [size.x, size.y, size.z],
-        minZ: box.min.z,
-        is2D,
-      });
+    if (is2D) {
+      if (sphereHaloRef.current) sphereHaloRef.current.visible = false;
+      if (flatHaloRef.current) {
+        const padX = Math.max(0.08, sx * 0.28);
+        const padY = Math.max(0.08, sy * 0.28);
+        flatHaloRef.current.position.set(_hlCenter.x, _hlCenter.y, _hlCenter.z - 0.004);
+        flatHaloRef.current.scale.set(sx + padX * 2, sy + padY * 2, 1);
+        const innerX = sx / (sx + padX * 2);
+        const innerY = sy / (sy + padY * 2);
+        flatHaloMat.uniforms.uInnerX.value = Math.min(0.88, innerX);
+        flatHaloMat.uniforms.uInnerY.value = Math.min(0.88, innerY);
+        flatHaloMat.uniforms.uSoftness.value = Math.max(0.14, 1.0 - Math.min(innerX, innerY));
+        flatHaloRef.current.visible = true;
+      }
+    } else {
+      if (flatHaloRef.current) flatHaloRef.current.visible = false;
+      if (sphereHaloRef.current) {
+        const pad = Math.max(0.08, Math.max(sx, sy, sz) * 0.28);
+        sphereHaloRef.current.position.copy(_hlCenter);
+        sphereHaloRef.current.scale.set(sx * 0.62 + pad, sy * 0.62 + pad, sz * 0.62 + pad);
+        sphereHaloRef.current.visible = true;
+      }
     }
   });
 
-  const isLight = editorTheme === 'light';
-  const accentHex = isLocked
-    ? (isLight ? '#d97706' : '#fbbf24')
-    : subPath
-      ? (isLight ? '#0891b2' : '#22d3ee')
-      : (isLight ? '#4f46e5' : '#818cf8');
-
-  const glowTex = useMemo(() => getRadialGlowTexture(accentHex), [accentHex]);
-
-  const is2D = bounds?.is2D ?? false;
-  const sx2d = bounds?.size[0] ?? 0.1;
-  const sy2d = bounds?.size[1] ?? 0.1;
-
-  const borderGeo = useMemo(() => {
-    if (!is2D) return null;
-    const plane = new THREE.PlaneGeometry(sx2d + 0.02, sy2d + 0.02);
-    const edges = new THREE.EdgesGeometry(plane);
-    plane.dispose();
-    return edges;
-  }, [is2D, sx2d, sy2d]);
-
-  useEffect(() => {
-    return () => {
-      borderGeo?.dispose();
-    };
-  }, [borderGeo]);
-
-  if (!bounds) return null;
-
-  const [cx, cy, cz] = bounds.center;
-  const [sx, sy] = bounds.size;
-
-  // Flat 2D elements: whisper-thin glowing perimeter hairline (no bulky corner cubes)
-  if (bounds.is2D) {
-    return (
-      <group position={[cx, cy, cz + 0.002]} raycast={() => null}>
-        {borderGeo && (
-          <lineSegments geometry={borderGeo}>
-            <lineBasicMaterial
-              color={accentHex}
-              transparent
-              opacity={isPrimary ? 0.85 : 0.45}
-              depthTest={false}
-            />
-          </lineSegments>
-        )}
-        <mesh>
-          <planeGeometry args={[sx + 0.015, sy + 0.015]} />
-          <meshBasicMaterial
-            color={accentHex}
-            transparent
-            opacity={isLight ? 0.06 : 0.08}
-            side={THREE.DoubleSide}
-            depthWrite={false}
-          />
-        </mesh>
-      </group>
-    );
-  }
-
-  // Minimal 3D floor contact ring + soft radial glow halo (zero wireframe boxes)
-  const radius = Math.max(0.14, Math.hypot(sx, sy) * 0.56);
-  const ringThickness = Math.max(0.012, Math.min(0.032, radius * 0.035));
-  const ringZ = bounds.minZ + 0.004;
-
   return (
-    <group position={[cx, cy, ringZ]} raycast={() => null}>
-      {/* Soft radial ground glow halo */}
-      {glowTex && (
-        <mesh>
-          <planeGeometry args={[radius * 2.55, radius * 2.55]} />
-          <meshBasicMaterial
-            map={glowTex}
-            transparent
-            opacity={isPrimary ? (isLight ? 0.55 : 0.72) : 0.35}
-            side={THREE.DoubleSide}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-
-      {/* Primary crisp contact ring */}
-      <mesh>
-        <ringGeometry args={[radius - ringThickness, radius, 64]} />
-        <meshBasicMaterial
-          color={accentHex}
-          transparent
-          opacity={isPrimary ? 0.88 : 0.45}
-          side={THREE.DoubleSide}
-          depthWrite={false}
-        />
-      </mesh>
-
-      {/* Subtle inner echo hairline ring */}
-      <mesh>
-        <ringGeometry args={[radius * 0.82 - ringThickness * 0.4, radius * 0.82, 64]} />
-        <meshBasicMaterial
-          color={accentHex}
-          transparent
-          opacity={isPrimary ? 0.24 : 0.12}
-          side={THREE.DoubleSide}
-          depthWrite={false}
-        />
-      </mesh>
-    </group>
+    <>
+      <mesh
+        ref={flatHaloRef}
+        geometry={planeGeo}
+        material={flatHaloMat}
+        raycast={() => null}
+        renderOrder={1}
+        visible={false}
+      />
+      <mesh
+        ref={sphereHaloRef}
+        geometry={sphereGeo}
+        material={sphereHaloMat}
+        raycast={() => null}
+        renderOrder={1}
+        visible={false}
+      />
+    </>
   );
 }
 
@@ -6007,6 +6217,12 @@ function ZUpAxisHead({
     }
     return new THREE.CanvasTexture(canvas);
   }, [color, label, labelColor]);
+
+  useEffect(() => {
+    return () => {
+      texture.dispose();
+    };
+  }, [texture]);
 
   const scale = (label ? 1.05 : 0.8) * (active ? 1.3 : 1);
 
@@ -6122,9 +6338,141 @@ function SceneRefCapturer({ sceneRef }: { sceneRef: React.MutableRefObject<THREE
   return null;
 }
 
+const ENV_LIGHTFORMER_THEMES: Record<string, {
+  topColor: string;
+  keyColor: string;
+  fillColor: string;
+  rimColor: string;
+  groundColor: string;
+  topIntensity: number;
+  keyIntensity: number;
+  fillIntensity: number;
+  rimIntensity: number;
+}> = {
+  studio: { topColor: '#ffffff', keyColor: '#fffaf0', fillColor: '#dbeafe', rimColor: '#f3e8ff', groundColor: '#27272a', topIntensity: 2.2, keyIntensity: 2.6, fillIntensity: 1.4, rimIntensity: 1.6 },
+  city: { topColor: '#dbeafe', keyColor: '#fff7ed', fillColor: '#93c5fd', rimColor: '#e2e8f0', groundColor: '#1e293b', topIntensity: 1.8, keyIntensity: 2.2, fillIntensity: 1.6, rimIntensity: 1.5 },
+  sunset: { topColor: '#fda4af', keyColor: '#fdba74', fillColor: '#a78bfa', rimColor: '#fef08a', groundColor: '#3b1d2a', topIntensity: 1.6, keyIntensity: 2.8, fillIntensity: 1.3, rimIntensity: 1.8 },
+  dawn: { topColor: '#bae6fd', keyColor: '#fed7aa', fillColor: '#c4b5fd', rimColor: '#e0f2fe', groundColor: '#1e293b', topIntensity: 1.7, keyIntensity: 2.1, fillIntensity: 1.4, rimIntensity: 1.4 },
+  night: { topColor: '#1e293b', keyColor: '#60a5fa', fillColor: '#818cf8', rimColor: '#38bdf8', groundColor: '#09090b', topIntensity: 0.9, keyIntensity: 1.5, fillIntensity: 1.1, rimIntensity: 1.7 },
+  warehouse: { topColor: '#f4f4f5', keyColor: '#fde68a', fillColor: '#d4d4d8', rimColor: '#a1a1aa', groundColor: '#18181b', topIntensity: 2.0, keyIntensity: 2.3, fillIntensity: 1.0, rimIntensity: 1.3 },
+  forest: { topColor: '#dcfce7', keyColor: '#fef9c3', fillColor: '#86efac', rimColor: '#bae6fd', groundColor: '#14261c', topIntensity: 1.6, keyIntensity: 2.1, fillIntensity: 1.3, rimIntensity: 1.2 },
+  apartment: { topColor: '#fef3c7', keyColor: '#ffedd5', fillColor: '#e0f2fe', rimColor: '#f5f5f4', groundColor: '#292524', topIntensity: 1.7, keyIntensity: 2.0, fillIntensity: 1.2, rimIntensity: 1.1 },
+  lobby: { topColor: '#ffffff', keyColor: '#fef3c7', fillColor: '#e2e8f0', rimColor: '#fde68a', groundColor: '#27272a', topIntensity: 2.0, keyIntensity: 2.4, fillIntensity: 1.4, rimIntensity: 1.5 },
+  park: { topColor: '#e0f2fe', keyColor: '#fef08a', fillColor: '#bbf7d0', rimColor: '#f8fafc', groundColor: '#1e2d1e', topIntensity: 2.0, keyIntensity: 2.5, fillIntensity: 1.5, rimIntensity: 1.2 },
+};
+
+function ProceduralLightformerFallback({
+  preset,
+  intensity,
+  background,
+}: {
+  preset: string;
+  intensity: number;
+  background: boolean;
+}) {
+  const theme = ENV_LIGHTFORMER_THEMES[preset] || ENV_LIGHTFORMER_THEMES.studio;
+  return (
+    <Environment resolution={256} frames={1} environmentIntensity={intensity} background={background}>
+      {/* Overhead softbox */}
+      <Lightformer
+        form="rect"
+        intensity={theme.topIntensity}
+        color={theme.topColor}
+        position={[0, 8, 0]}
+        rotation={[Math.PI / 2, 0, 0]}
+        scale={[14, 14, 1]}
+      />
+      {/* Key light strip */}
+      <Lightformer
+        form="rect"
+        intensity={theme.keyIntensity}
+        color={theme.keyColor}
+        position={[8, 4, 6]}
+        rotation={[0, -Math.PI / 3, 0]}
+        scale={[8, 6, 1]}
+      />
+      {/* Cool fill panel */}
+      <Lightformer
+        form="circle"
+        intensity={theme.fillIntensity}
+        color={theme.fillColor}
+        position={[-9, 3, 4]}
+        rotation={[0, Math.PI / 3, 0]}
+        scale={7}
+      />
+      {/* Rim highlight */}
+      <Lightformer
+        form="ring"
+        intensity={theme.rimIntensity}
+        color={theme.rimColor}
+        position={[0, 4, -9]}
+        scale={10}
+      />
+      {/* Ground bounce */}
+      <Lightformer
+        form="rect"
+        intensity={0.65}
+        color={theme.groundColor}
+        position={[0, -6, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        scale={[20, 20, 1]}
+      />
+    </Environment>
+  );
+}
+
+function ProceduralEnvironmentRig({
+  hdrPreset,
+  hdrIntensity,
+  hdrBackground,
+  hdrType,
+  hdrUrl,
+}: {
+  hdrPreset: string;
+  hdrIntensity: number;
+  hdrBackground: boolean;
+  hdrType: string;
+  hdrUrl?: string;
+}) {
+  if (hdrType === 'custom' && hdrUrl && hdrUrl.trim().length > 0) {
+    return (
+      <ErrorBoundary
+        resetKeys={[hdrUrl, hdrPreset]}
+        fallback={
+          <ProceduralLightformerFallback
+            preset={hdrPreset}
+            intensity={hdrIntensity}
+            background={hdrBackground}
+          />
+        }
+      >
+        <Environment
+          files={hdrUrl}
+          environmentIntensity={hdrIntensity}
+          background={hdrBackground}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <ProceduralLightformerFallback
+      preset={hdrPreset}
+      intensity={hdrIntensity}
+      background={hdrBackground}
+    />
+  );
+}
+
 function AutoSceneLightingEngine() {
   const settings = useEditorStore(state => state.settings);
   const objects = useEditorStore(state => state.objects);
+  const isPreviewMode = useEditorStore(state => state.isPreviewMode);
+  const { scene } = useThree();
+  const activeSceneTargetType = useEditorStore(state => {
+    const id = state.activeSceneId;
+    return id && state.scenes?.[id] ? state.scenes[id].targetType : null;
+  });
 
   const materialAnalysis = React.useMemo(() => {
     let hasPBR = false;
@@ -6147,9 +6495,15 @@ function AutoSceneLightingEngine() {
   const hdrPreset = settings.hdrPreset || 'studio';
   const hdrIntensity = settings.hdrEnvironmentIntensity ?? 0.85;
   const bgMode = settings.sceneBackgroundMode || (settings.hdrBackgroundEnabled ? 'hdri' : 'gradient');
-  const hdrBackground = bgMode === 'hdri';
+  const hdrBackground = isPreviewMode ? false : bgMode === 'hdri';
   const hdrType = settings.hdrEnvironmentType || 'preset';
   const hdrUrl = settings.hdrEnvironmentUrl;
+
+  useEffect(() => {
+    if (isPreviewMode) {
+      scene.background = null;
+    }
+  }, [isPreviewMode, scene, hdrBackground]);
 
   const lightingPreset = settings.lightingPreset || 'studio';
   const presetConfig = useMemo(() => {
@@ -6175,41 +6529,46 @@ function AutoSceneLightingEngine() {
   const contactShadowsEnabled = settings.sceneContactShadowsEnabled ?? true;
   const contactShadowsOpacity = settings.sceneContactShadowsOpacity ?? 0.42;
 
+  const isFaceStudioMode = isFaceTrackingMode(settings, objects, activeSceneTargetType);
+
   return (
     <>
-      <ambientLight intensity={ambientIntensity} color={ambientColor} />
-      <directionalLight
-        position={directionalPosition}
-        intensity={directionalIntensity}
-        color={directionalColor}
-        castShadow={shadowsEnabled}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-bias={-0.0001}
-      />
-      <directionalLight
-        position={[-10, 5, -10]}
-        intensity={presetConfig.fill}
-        color={presetConfig.fillColor}
-      />
-      <directionalLight
-        position={[0, 10, -15]}
-        intensity={presetConfig.rim}
-        color={presetConfig.rimColor}
-      />
-
-      {hdrEnabled && (
-        <ErrorBoundary fallback={null}>
-          <Environment
-            files={hdrType === 'custom' ? hdrUrl : undefined}
-            preset={hdrType !== 'custom' ? (hdrPreset as any) : undefined}
-            environmentIntensity={hdrIntensity}
-            background={hdrBackground}
+      {!isFaceStudioMode && (
+        <>
+          <ambientLight intensity={ambientIntensity} color={ambientColor} />
+          <directionalLight
+            position={directionalPosition}
+            intensity={directionalIntensity}
+            color={directionalColor}
+            castShadow={shadowsEnabled}
+            shadow-mapSize-width={1024}
+            shadow-mapSize-height={1024}
+            shadow-bias={-0.0001}
           />
-        </ErrorBoundary>
+          <directionalLight
+            position={[-10, 5, -10]}
+            intensity={presetConfig.fill}
+            color={presetConfig.fillColor}
+          />
+          <directionalLight
+            position={[0, 10, -15]}
+            intensity={presetConfig.rim}
+            color={presetConfig.rimColor}
+          />
+        </>
       )}
 
-      {contactShadowsEnabled && settings.trackingMode !== 'face' && (
+      {hdrEnabled && (
+        <ProceduralEnvironmentRig
+          hdrPreset={hdrPreset}
+          hdrIntensity={hdrIntensity}
+          hdrBackground={hdrBackground}
+          hdrType={hdrType}
+          hdrUrl={hdrUrl}
+        />
+      )}
+
+      {contactShadowsEnabled && !isFaceStudioMode && (
         <ContactShadows
           position={[0, 0, -0.009]}
           rotation-x={Math.PI}
@@ -6217,7 +6576,7 @@ function AutoSceneLightingEngine() {
           scale={22}
           blur={2.8}
           far={8}
-          resolution={512}
+          resolution={256}
           color="#0a0d14"
         />
       )}
@@ -6235,6 +6594,239 @@ export function Viewport() {
   const [axisUpdateId, setAxisUpdateId] = useState(0);
   const [activeAxisView, setActiveAxisView] = useState<string>('3D');
   const [isAxisMenuOpen, setIsAxisMenuOpen] = useState(false);
+  const [webglBlockedReason, setWebglBlockedReason] = useState<string | null>(null);
+  const [webglContextLost, setWebglContextLost] = useState(false);
+  const [webglGpuTier, setWebglGpuTier] = useState<GPUQualityTier>(0);
+  const [webglAutoRecovering, setWebglAutoRecovering] = useState(false);
+  const [webglRetryCount, setWebglRetryCount] = useState(0);
+  const [canvasMountNonce, setCanvasMountNonce] = useState(0);
+  const webglRetryTimerRef = useRef<number | null>(null);
+  const webglHealthyTimerRef = useRef<number | null>(null);
+  const webglGpuTierRef = useRef<GPUQualityTier>(0);
+  const webglRetryCountRef = useRef(0);
+  const MAX_AUTO_WEBGL_RETRIES = 3;
+  const WEBGL_RETRY_DELAYS_MS = [240, 620, 1150];
+
+  webglGpuTierRef.current = webglGpuTier;
+  webglRetryCountRef.current = webglRetryCount;
+
+  const isViewportMountedRef = useRef(true);
+  useEffect(() => {
+    isViewportMountedRef.current = true;
+    return () => {
+      isViewportMountedRef.current = false;
+      if (webglRetryTimerRef.current !== null) {
+        window.clearTimeout(webglRetryTimerRef.current);
+        webglRetryTimerRef.current = null;
+      }
+      if (webglHealthyTimerRef.current !== null) {
+        window.clearTimeout(webglHealthyTimerRef.current);
+        webglHealthyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const scheduleAutoWebGLRecovery = useCallback((reason: string) => {
+    if (!isViewportMountedRef.current) return;
+    if (webglRetryTimerRef.current !== null) return;
+    if (webglHealthyTimerRef.current !== null) {
+      window.clearTimeout(webglHealthyTimerRef.current);
+      webglHealthyTimerRef.current = null;
+    }
+
+    const attempt = webglRetryCountRef.current;
+    if (attempt >= MAX_AUTO_WEBGL_RETRIES) {
+      setWebglAutoRecovering(false);
+      setWebglBlockedReason(reason);
+      return;
+    }
+
+    const nextTier = Math.min(2, webglGpuTierRef.current + 1) as GPUQualityTier;
+    const delayMs = WEBGL_RETRY_DELAYS_MS[Math.min(attempt, WEBGL_RETRY_DELAYS_MS.length - 1)];
+
+    releaseIdleOffscreenWebGLContexts(2400);
+    disposeRadialGlowTextures();
+    setWebglAutoRecovering(true);
+    setWebglBlockedReason(null);
+    setWebglContextLost(true);
+
+    webglRetryTimerRef.current = window.setTimeout(() => {
+      webglRetryTimerRef.current = null;
+      if (!isViewportMountedRef.current) return;
+      clearWebGLAvailabilityCache();
+      setWebglRetryCount((c) => c + 1);
+      setWebglGpuTier(nextTier);
+      setWebglContextLost(false);
+      setWebglBlockedReason(null);
+      setCanvasMountNonce((n) => n + 1);
+    }, delayMs);
+  }, []);
+
+  const retryWebGLViewport = useCallback(() => {
+    if (webglRetryTimerRef.current !== null) {
+      window.clearTimeout(webglRetryTimerRef.current);
+      webglRetryTimerRef.current = null;
+    }
+    releaseIdleOffscreenWebGLContexts(2000);
+    clearWebGLAvailabilityCache();
+    clearWebGLContextLost();
+    setWebglRetryCount(0);
+    setWebglAutoRecovering(false);
+    setWebglBlockedReason(null);
+    setWebglContextLost(false);
+    setWebglGpuTier((t) => (t === 0 ? 1 : t));
+    setCanvasMountNonce((n) => n + 1);
+  }, []);
+
+  const createSafeCanvasGL = useCallback((defaultProps: any) => {
+    releaseIdleOffscreenWebGLContexts(1600);
+    const canvasEl = defaultProps.canvas as HTMLCanvasElement;
+    const tier = webglGpuTierRef.current;
+    const isSoftware = tier > 0 || isSoftwareWebGL();
+    const useLighter = tier >= 1;
+    const useUltraSafe = tier >= 2;
+
+    const attrs: WebGLContextAttributes = {
+      alpha: true,
+      antialias: !isSoftware && !useLighter,
+      preserveDrawingBuffer: !useUltraSafe,
+      powerPreference: useLighter ? 'low-power' : 'default',
+      failIfMajorPerformanceCaveat: false,
+    };
+
+    const rawContext = useUltraSafe
+      ? (canvasEl.getContext('webgl', attrs) as WebGLRenderingContext | null) ||
+        (canvasEl.getContext('experimental-webgl', attrs) as WebGLRenderingContext | null) ||
+        (canvasEl.getContext('webgl2', attrs) as WebGLRenderingContext | null)
+      : (canvasEl.getContext('webgl2', attrs) as WebGLRenderingContext | null) ||
+        (canvasEl.getContext('webgl', attrs) as WebGLRenderingContext | null) ||
+        (canvasEl.getContext('experimental-webgl', attrs) as WebGLRenderingContext | null);
+
+    if (!rawContext || rawContext.isContextLost()) {
+      markWebGLContextLost();
+      queueMicrotask(() => {
+        scheduleAutoWebGLRecovery(
+          'WebGL context could not be created or was temporarily blocked by your browser.'
+        );
+      });
+      throw new Error('WebGL context unavailable');
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvasEl,
+      context: rawContext,
+      antialias: !isSoftware && !useLighter,
+      alpha: true,
+      preserveDrawingBuffer: !useUltraSafe,
+      powerPreference: useLighter ? 'low-power' : 'default',
+      failIfMajorPerformanceCaveat: false,
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = !isSoftware && !useLighter;
+    recordLiveWebGLRenderer(renderer);
+    return renderer;
+  }, [scheduleAutoWebGLRecovery]);
+
+  const attachCanvasContextHandlers = useCallback((gl: THREE.WebGLRenderer, label: string, scene?: THREE.Scene) => {
+    registerSafeGLTFRenderer(gl);
+    recordLiveWebGLRenderer(gl);
+    const el = gl.domElement;
+    let intentionallyDisposed = false;
+
+    if (webglHealthyTimerRef.current !== null) {
+      window.clearTimeout(webglHealthyTimerRef.current);
+    }
+    webglHealthyTimerRef.current = window.setTimeout(() => {
+      if (intentionallyDisposed || !isViewportMountedRef.current) return;
+      if (isRendererContextHealthy(gl)) {
+        setWebglAutoRecovering(false);
+        setWebglRetryCount(0);
+        setWebglContextLost(false);
+        setWebglBlockedReason(null);
+      }
+    }, 3500);
+
+    if (scene && !scene.userData.__morphGuardAttached) {
+      scene.userData.__morphGuardAttached = true;
+      const prevOnBeforeRender = scene.onBeforeRender;
+      scene.onBeforeRender = function (renderer, sc, camera, renderTarget) {
+        sc.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          const geom = mesh.geometry as THREE.BufferGeometry | undefined;
+          const ma = geom?.morphAttributes;
+          if (!ma) return;
+          const count = ma.position?.length ?? ma.normal?.length ?? ma.color?.length ?? 0;
+          if (count > 0) {
+            if (!mesh.morphTargetInfluences || mesh.morphTargetInfluences.length !== count) {
+              if (typeof mesh.updateMorphTargets === 'function') {
+                mesh.updateMorphTargets();
+              }
+              if (!mesh.morphTargetInfluences || mesh.morphTargetInfluences.length !== count) {
+                mesh.morphTargetInfluences = new Array(count).fill(0);
+              }
+            }
+          } else if (ma.position !== undefined || ma.normal !== undefined || ma.color !== undefined) {
+            delete ma.position;
+            delete ma.normal;
+            delete ma.color;
+          }
+        });
+        if (typeof prevOnBeforeRender === 'function') {
+          prevOnBeforeRender.call(this, renderer, sc, camera, renderTarget);
+        }
+      };
+    }
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (intentionallyDisposed || !isViewportMountedRef.current) {
+        return;
+      }
+      markWebGLContextLost();
+      disposeRadialGlowTextures();
+      scheduleAutoWebGLRecovery(
+        'Your browser paused WebGL rendering to protect GPU stability. Your scene objects and project are preserved.'
+      );
+      console.warn(`${label} WebGL context lost handled safely — scheduling auto-recovery.`);
+    };
+
+    const onContextRestored = () => {
+      if (intentionallyDisposed || !isViewportMountedRef.current) {
+        return;
+      }
+      if (webglRetryTimerRef.current !== null) {
+        window.clearTimeout(webglRetryTimerRef.current);
+        webglRetryTimerRef.current = null;
+      }
+      clearWebGLAvailabilityCache();
+      clearWebGLContextLost();
+      setWebglAutoRecovering(false);
+      setWebglRetryCount(0);
+      setWebglContextLost(false);
+      setWebglBlockedReason(null);
+    };
+
+    el.addEventListener('webglcontextlost', onContextLost, false);
+    el.addEventListener('webglcontextrestored', onContextRestored, false);
+
+    const origDispose = gl.dispose.bind(gl);
+    gl.dispose = () => {
+      intentionallyDisposed = true;
+      disposeRadialGlowTextures();
+      el.removeEventListener('webglcontextlost', onContextLost, false);
+      el.removeEventListener('webglcontextrestored', onContextRestored, false);
+      origDispose();
+    };
+
+    if (typeof gl.forceContextLoss === 'function') {
+      const origForceContextLoss = gl.forceContextLoss.bind(gl);
+      gl.forceContextLoss = () => {
+        intentionallyDisposed = true;
+        origForceContextLoss();
+      };
+    }
+  }, [scheduleAutoWebGLRecovery]);
 
   // In Top, Front, Side, and other planar orthographic views, 3D orbit rotation is locked
   // while 2D planar panning and zooming are enabled intuitively (like Blender / CAD / Figma).
@@ -6286,7 +6878,18 @@ export function Viewport() {
     setIsUIOptimizerOpen,
     pendingPlacementAsset,
     setPendingPlacementAsset,
+    viewportNavMode,
+    setViewportNavMode,
   } = useEditorStore();
+
+  useEffect(() => {
+    releaseIdleOffscreenWebGLContexts(1600);
+  }, [activeSceneId, currentProjectId]);
+
+  const [isSpacePanHeld, setIsSpacePanHeld] = useState(false);
+  const [isAltOrbitHeld, setIsAltOrbitHeld] = useState(false);
+  const isRightMouseHeldRef = useRef(false);
+  const lastMissedTapTimeRef = useRef(0);
 
   const handleSelectAxisView = useCallback((axis: string) => {
     setActiveAxisView(axis);
@@ -6538,23 +7141,102 @@ export function Viewport() {
       }
     }
     console.log('[Debug Log] Screen tapped (no object tapped)');
+    const now = performance.now();
+    if (now - lastMissedTapTimeRef.current < 320) {
+      lastMissedTapTimeRef.current = 0;
+      window.dispatchEvent(new CustomEvent('trigger-frame-selected'));
+    } else {
+      lastMissedTapTimeRef.current = now;
+    }
     selectObject(null);
+    useEditorStore.getState().selectFaceOverlay(null);
   };
 
   const [showBezel, setShowBezel] = useState(true);
   const [showPerformanceMonitor, setShowPerformanceMonitor] = useState(false);
   const [bgType, setBgType] = useState<'office' | 'livingroom' | 'techlab' | 'webcam'>('office');
   const [trackingStable, setTrackingStable] = useState(false);
+  const [trackingLost, setTrackingLost] = useState(false);
+  const trackingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [isLowLight, setIsLowLight] = useState(false);
+  const [lowLightDismissed, setLowLightDismissed] = useState(false);
   const [snapshotFlash, setSnapshotFlash] = useState(false);
   const [currentTime, setCurrentTime] = useState('09:41 AM');
   const [isSnapshotModalOpen, setIsSnapshotModalOpen] = useState(false);
   const [snapshotDataUrl, setSnapshotDataUrl] = useState<string>('');
-  const [snapshotInitialWatermark, setSnapshotInitialWatermark] = useState<string>('Captured with AR Studio');
-  const [snapshotIncludeTimestamp, setSnapshotIncludeTimestamp] = useState<boolean>(true);
+  const [snapshotInitialWatermark, setSnapshotInitialWatermark] = useState<string>('Captured with papAR Forge');
+  const [snapshotIncludeTimestamp, setSnapshotIncludeTimestamp] = useState<boolean>(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const webCamRef = useRef<HTMLVideoElement>(null);
+  const faceDebugCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Detect camera torch support & turn off cleanly on stream/mode teardown
+  useEffect(() => {
+    const track = bgType === 'webcam' && isPreviewMode ? getVideoTrackFromStream(webcamStream) : null;
+    const supported = isTorchSupportedOnTrack(track);
+    setTorchSupported(supported);
+    if (!supported || !track) {
+      setTorchEnabled(false);
+      setIsLowLight(false);
+      setLowLightDismissed(false);
+    }
+    return () => {
+      if (track && supported) {
+        setTrackTorchEnabled(track, false).catch(() => {});
+      }
+    };
+  }, [webcamStream, bgType, isPreviewMode]);
+
+  // Lightweight 1 Hz ambient luminance sampling with hysteresis for low-light torch suggestion
+  useEffect(() => {
+    if (!isPreviewMode || bgType !== 'webcam' || !webcamStream) {
+      setIsLowLight(false);
+      return;
+    }
+    let lowCount = 0;
+    const timer = window.setInterval(() => {
+      const luma = sampleVideoLuminance(webCamRef.current);
+      if (luma === null) return;
+      if (luma < 65) {
+        lowCount = Math.min(3, lowCount + 1);
+        if (lowCount >= 2) setIsLowLight(true);
+      } else if (luma > 90) {
+        lowCount = 0;
+        setIsLowLight(false);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isPreviewMode, bgType, webcamStream]);
+
+  const handleToggleTorch = useCallback(async () => {
+    const track = getVideoTrackFromStream(webcamStream);
+    if (!isTorchSupportedOnTrack(track)) {
+      addToast('Torch is not available on this camera');
+      return;
+    }
+    const nextState = !torchEnabled;
+    const ok = await setTrackTorchEnabled(track, nextState);
+    if (ok) {
+      setTorchEnabled(nextState);
+      if (nextState) setLowLightDismissed(true);
+      addToast(nextState ? 'Torch turned on' : 'Torch turned off');
+    } else {
+      addToast('Could not toggle camera torch');
+    }
+  }, [webcamStream, torchEnabled, addToast]);
+  const [showSimFaceDebug, setShowSimFaceDebug] = useState(true);
+  const showSimFaceDebugRef = useRef(true);
+  useEffect(() => {
+    showSimFaceDebugRef.current = showSimFaceDebug;
+    if (!showSimFaceDebug && faceDebugCanvasRef.current) {
+      const ctx = faceDebugCanvasRef.current.getContext('2d');
+      ctx?.clearRect(0, 0, faceDebugCanvasRef.current.width, faceDebugCanvasRef.current.height);
+    }
+  }, [showSimFaceDebug]);
 
   // Vehicle Physics & Driving Simulation Touch / Trigger Refs
   const vehicleTouchInputRef = useRef<{ steer: number; throttle: number; brake: boolean }>({ steer: 0, throttle: 0, brake: false });
@@ -6572,108 +7254,475 @@ export function Viewport() {
     return () => clearInterval(interval);
   }, []);
 
-  // Calibration/tracking simulator
+  // Calibration/tracking simulator (bypassed when live MediaPipe webcam face tracking is active)
   useEffect(() => {
-    if (isPreviewMode) {
-      setTrackingStable(false);
-      const timer = setTimeout(() => {
-        setTrackingStable(true);
-      }, 1800);
-      return () => clearTimeout(timer);
+    if (trackingTimerRef.current) {
+      clearTimeout(trackingTimerRef.current);
+      trackingTimerRef.current = null;
     }
-  }, [isPreviewMode]);
+    if (isPreviewMode) {
+      const store = useEditorStore.getState();
+      const trackingMode = store.settings?.trackingMode || 'image';
+      if (bgType === 'webcam' && trackingMode === 'face') {
+        setTrackingStable(false);
+        setTrackingLost(false);
+        return;
+      }
+      setTrackingStable(false);
+      setTrackingLost(false);
+      if (trackingMode === 'face') {
+        store.setPreviewEngineStatus({ mode: 'simulator', state: 'searching', label: 'Searching Face…' });
+        store.appendLogMessage('Simulator initializing Face AR alignment…', 'info', 'Face Tracking');
+      }
+      trackingTimerRef.current = setTimeout(() => {
+        if (!isViewportMountedRef.current) return;
+        setTrackingStable(true);
+        setTrackingLost(false);
+        const s = useEditorStore.getState();
+        if ((s.settings?.trackingMode || 'image') === 'face') {
+          s.setPreviewEngineStatus({ mode: 'simulator', state: 'detected', label: 'Face Detected' });
+          s.appendLogMessage('Simulator Face Detected — Face AR anchors locked', 'success', 'Face Tracking');
+        }
+      }, 1400);
+      return () => {
+        if (trackingTimerRef.current) {
+          clearTimeout(trackingTimerRef.current);
+          trackingTimerRef.current = null;
+        }
+      };
+    }
+    setTrackingStable(false);
+    setTrackingLost(false);
+  }, [isPreviewMode, bgType, settings.trackingMode]);
 
-  // Webcam stream handler
+  // Webcam stream handler (uses negotiateCameraStream + logs status to Status Bar)
   useEffect(() => {
-    let stream: MediaStream | null = null;
+    let cancelled = false;
+    let activeStream: MediaStream | null = null;
     if (isPreviewMode && bgType === 'webcam') {
       if (!navigator?.mediaDevices?.getUserMedia) {
-        console.warn("Webcam not supported or permitted in this environment, falling back to office background");
+        const store = useEditorStore.getState();
+        store.appendLogMessage('Webcam API unavailable in this browser — using simulated room feed', 'warning', 'Simulator Webcam');
+        store.addToast('Webcam unavailable — switched to simulated room feed', 'warning', '3D Simulator');
         setBgType('office');
         return;
       }
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-        .then(s => {
-          stream = s;
-          setWebcamStream(s);
-          if (webCamRef.current) {
-            webCamRef.current.srcObject = s;
+      const store = useEditorStore.getState();
+      const trackingMode = store.settings?.trackingMode || 'image';
+      const deviceProfile = detectDeviceProfile();
+      store.appendLogMessage(`Connecting ${deviceProfile.label} ${deviceProfile.cameraLabel} for 3D Simulator…`, 'info', 'Simulator Webcam');
+      negotiateCameraStream({
+        preferFacing: trackingMode === 'face' ? 'user' : 'environment',
+        deviceProfile,
+        log: (lvl, cat, msg) => {
+          const mapped = lvl === 'warn' ? 'warning' : lvl;
+          useEditorStore.getState().appendLogMessage(msg, mapped, cat);
+        },
+      })
+        .then(({ stream, profile }) => {
+          if (cancelled) {
+            stream.getTracks().forEach(track => track.stop());
+            return;
           }
+          activeStream = stream;
+          setWebcamStream(stream);
+          useEditorStore.getState().appendLogMessage(
+            `${deviceProfile.label} camera connected: ${profile.label} (${profile.width}x${profile.height})`,
+            'success',
+            'Simulator Webcam'
+          );
         })
         .catch(err => {
-          console.warn("Webcam access failed/denied, falling back to office background:", err);
+          if (cancelled) return;
+          const msg = err?.message || String(err || 'Webcam access failed');
+          useEditorStore.getState().appendLogMessage(`Simulator webcam failed (${msg}) — falling back to simulated feed`, 'warning', 'Simulator Webcam');
+          useEditorStore.getState().addToast('Could not access webcam — using simulated room feed', 'warning', '3D Simulator');
           setBgType('office');
         });
     } else {
-      if (webcamStream) {
-        webcamStream.getTracks().forEach(track => track.stop());
-        setWebcamStream(null);
-      }
+      setWebcamStream(prev => {
+        if (prev) prev.getTracks().forEach(track => track.stop());
+        return null;
+      });
     }
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+      cancelled = true;
+      if (activeStream) {
+        activeStream.getTracks().forEach(track => track.stop());
       }
     };
   }, [isPreviewMode, bgType]);
 
-  // Keyboard Shortcuts Hook
+  // Bind stream once <video ref={webCamRef}> mounts
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore shortcut if user is actively editing a form field or input
-      const activeEl = document.activeElement;
-      if (activeEl) {
-        const tag = activeEl.tagName.toUpperCase();
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || activeEl.hasAttribute('contenteditable')) {
+    const videoEl = webCamRef.current;
+    if (!isPreviewMode || bgType !== 'webcam' || !videoEl || !webcamStream) return;
+    if (videoEl.srcObject !== webcamStream) {
+      videoEl.srcObject = webcamStream;
+    }
+    videoEl.play().catch(() => {});
+  }, [isPreviewMode, bgType, webcamStream]);
+
+  // Live MediaPipe FaceLandmarker loop for Simulator webcam Face AR mode (device-aware + visual debug overlay)
+  useEffect(() => {
+    const trackingMode = settings.trackingMode || 'image';
+    if (!isPreviewMode || bgType !== 'webcam' || trackingMode !== 'face' || !webcamStream) {
+      resetLiveMediaPipeFaceState();
+      if (faceDebugCanvasRef.current) {
+        const ctx = faceDebugCanvasRef.current.getContext('2d');
+        ctx?.clearRect(0, 0, faceDebugCanvasRef.current.width, faceDebugCanvasRef.current.height);
+      }
+      return;
+    }
+
+    const deviceProfile = detectDeviceProfile();
+    let cancelled = false;
+    let rafId = 0;
+    let landmarker: Awaited<ReturnType<typeof createMediaPipeFaceLandmarker>>['landmarker'] | null = null;
+    let activeDelegate: 'GPU' | 'CPU' = 'GPU';
+    let lastVideoTime = -1;
+    let lastInferenceMs = 0;
+    let currentlyDetected = false;
+    let lastSeenMs = 0;
+    let framesProcessed = 0;
+    let framesWithAnyDetection = 0;
+    let autoSwitchedToCpu = false;
+    const LOST_DEBOUNCE_MS = 320;
+
+    const store = useEditorStore.getState();
+    store.setPreviewEngineStatus({ mode: 'simulator', state: 'searching', label: 'Loading Face Tracker…' });
+    store.appendLogMessage(`Initializing MediaPipe FaceLandmarker on ${deviceProfile.label}…`, 'info', 'Face Tracking');
+    setTrackingStable(false);
+    setTrackingLost(false);
+
+    // Center the preview orbit camera onto the canonical Face AR selfie viewpoint once
+    const controls = previewOrbitControlsRef.current;
+    if (controls?.object) {
+      controls.object.position.set(0, -0.48, 0.01);
+      controls.target.set(0, 0, 0.01);
+      controls.update();
+    }
+
+    const startSimTracker = async (forceDelegate?: 'GPU' | 'CPU') => {
+      try {
+        const result = await createMediaPipeFaceLandmarker({
+          forceDelegate,
+          minConfidence: deviceProfile.minDetectionConfidence,
+          onStatus: (msg) => {
+            if (!cancelled) {
+              useEditorStore.getState().appendLogMessage(msg, 'info', 'Face Tracking');
+            }
+          },
+        });
+        if (cancelled) {
+          result.landmarker.close();
           return;
         }
+        if (landmarker) {
+          try { landmarker.close(); } catch {}
+        }
+        landmarker = result.landmarker;
+        activeDelegate = result.delegate;
+        liveMediaPipeFaceState.active = true;
+        liveMediaPipeFaceState.detected = false;
+        liveMediaPipeFaceState.delegate = result.delegate;
+        framesProcessed = 0;
+        framesWithAnyDetection = 0;
+        useEditorStore.getState().setPreviewEngineStatus({
+          mode: 'simulator',
+          state: 'searching',
+          label: 'Searching Face…',
+        });
+        useEditorStore.getState().appendLogMessage(
+          `MediaPipe FaceLandmarker ready on ${deviceProfile.label} (${result.delegate}) — center your face`,
+          'success',
+          'Face Tracking'
+        );
+
+        const tick = () => {
+          if (cancelled || !landmarker) return;
+          const videoEl = webCamRef.current;
+          const nowMs = performance.now();
+
+          if (
+            videoEl &&
+            videoEl.readyState >= 2 &&
+            videoEl.videoWidth > 0 &&
+            videoEl.currentTime !== lastVideoTime &&
+            (deviceProfile.inferenceIntervalMs <= 0 || nowMs - lastInferenceMs >= deviceProfile.inferenceIntervalMs)
+          ) {
+            lastVideoTime = videoEl.currentTime;
+            lastInferenceMs = nowMs;
+            try {
+              const detection = landmarker.detectForVideo(videoEl, nowMs);
+              framesProcessed++;
+              const landmarks = detection.faceLandmarks?.[0] || null;
+              const matrixData = detection.facialTransformationMatrixes?.[0]?.data || null;
+              const hasLandmarks = Boolean(landmarks && landmarks.length > 0);
+              const hasMatrix = Boolean(matrixData && matrixData.length === 16);
+
+              if (hasLandmarks || hasMatrix) {
+                framesWithAnyDetection++;
+              }
+
+              // Render lightweight 2D face-feature debug overlay
+              if (faceDebugCanvasRef.current && showSimFaceDebugRef.current) {
+                drawFaceDebugOverlay(faceDebugCanvasRef.current, {
+                  landmarks,
+                  matrixData,
+                  videoWidth: videoEl.videoWidth,
+                  videoHeight: videoEl.videoHeight,
+                  mirrored: true,
+                  delegate: activeDelegate,
+                  deviceLabel: deviceProfile.label,
+                });
+              }
+
+              // Silent GPU stall guard (common on Android Chrome WebGL2 alongside R3F)
+              if (!autoSwitchedToCpu && activeDelegate === 'GPU' && framesProcessed >= 35 && framesWithAnyDetection === 0) {
+                autoSwitchedToCpu = true;
+                useEditorStore.getState().appendLogMessage(
+                  `No detections after 35 GPU frames on ${deviceProfile.label} — switching to CPU mode…`,
+                  'warning',
+                  'Face Tracking'
+                );
+                void startSimTracker('CPU');
+                return;
+              }
+
+              if (hasMatrix && matrixData) {
+                const pose = updateLiveFacePoseFromMatrix(matrixData, true);
+                const fitScaleRaw = useEditorStore.getState().settings.faceFitScale ?? 1.0;
+                const fitScale = Math.max(0.75, Math.min(1.45, Number(fitScaleRaw) || 1.0));
+                liveMediaPipeFaceState.position.copy(pose.position);
+                liveMediaPipeFaceState.quaternion.copy(pose.quaternion);
+                liveMediaPipeFaceState.scale = pose.scale * fitScale;
+                liveMediaPipeFaceState.hasPose = true;
+                liveMediaPipeFaceState.detected = true;
+                liveMediaPipeFaceState.lastSeenMs = nowMs;
+
+                const categories = detection.faceBlendshapes?.[0]?.categories;
+                if (categories && categories.length > 0) {
+                  const nextBlendshapes = liveMediaPipeFaceState.blendshapes;
+                  for (let i = 0; i < categories.length; i++) {
+                    const cat = categories[i];
+                    if (cat.categoryName) {
+                      nextBlendshapes[cat.categoryName] = cat.score;
+                    }
+                  }
+                }
+
+                lastSeenMs = nowMs;
+                if (!currentlyDetected) {
+                  currentlyDetected = true;
+                  setTrackingStable(true);
+                  setTrackingLost(false);
+                  const s = useEditorStore.getState();
+                  s.setPreviewEngineStatus({ mode: 'simulator', state: 'detected', label: 'Face Detected' });
+                  s.appendLogMessage(`Simulator Face Detected (${deviceProfile.label}, ${activeDelegate})`, 'success', 'Face Tracking');
+                }
+              } else if (currentlyDetected && nowMs - lastSeenMs > LOST_DEBOUNCE_MS) {
+                currentlyDetected = false;
+                liveMediaPipeFaceState.detected = false;
+                setTrackingStable(false);
+                setTrackingLost(true);
+                const s = useEditorStore.getState();
+                s.setPreviewEngineStatus({ mode: 'simulator', state: 'lost', label: 'Face Lost' });
+                s.appendLogMessage('Face lost — center your face in view', 'warning', 'Face Tracking');
+              }
+            } catch (frameErr) {
+              if (!cancelled) {
+                useEditorStore.getState().appendLogMessage(
+                  `Face tracking frame error: ${(frameErr as Error)?.message || 'unknown'}`,
+                  'warning',
+                  'Face Tracking'
+                );
+                if (!autoSwitchedToCpu && activeDelegate === 'GPU') {
+                  autoSwitchedToCpu = true;
+                  void startSimTracker('CPU');
+                  return;
+                }
+              }
+            }
+          }
+
+          rafId = requestAnimationFrame(tick);
+        };
+
+        rafId = requestAnimationFrame(tick);
+      } catch (initErr) {
+        if (cancelled) return;
+        const msg = (initErr as Error)?.message || String(initErr || 'Initialization failed');
+        resetLiveMediaPipeFaceState();
+        useEditorStore.getState().setPreviewEngineStatus({
+          mode: 'simulator',
+          state: 'lost',
+          label: 'Face Tracker Error',
+        });
+        useEditorStore.getState().appendLogMessage(
+          `MediaPipe FaceLandmarker failed on ${deviceProfile.label} (${msg})`,
+          'error',
+          'Face Tracking'
+        );
+      }
+    };
+
+    void startSimTracker(deviceProfile.preferredDelegate);
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (landmarker) {
+        try {
+          landmarker.close();
+        } catch {
+          // ignore close errors
+        }
+        landmarker = null;
+      }
+      resetLiveMediaPipeFaceState();
+      if (faceDebugCanvasRef.current) {
+        const ctx = faceDebugCanvasRef.current.getContext('2d');
+        ctx?.clearRect(0, 0, faceDebugCanvasRef.current.width, faceDebugCanvasRef.current.height);
+      }
+    };
+  }, [isPreviewMode, bgType, webcamStream, settings.trackingMode]);
+
+  // Keyboard Shortcuts & Modifier Hold Tracking Hook
+  useEffect(() => {
+    const isInputFocused = () => {
+      const activeEl = document.activeElement;
+      if (!activeEl) return false;
+      const tag = activeEl.tagName.toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl.hasAttribute('contenteditable');
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isInputFocused()) return;
+
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setIsSpacePanHeld(true);
+        return;
+      }
+      if (e.altKey) {
+        setIsAltOrbitHeld(true);
       }
 
       const selectedObjectId = useEditorStore.getState().selectedObjectId;
+      const state = useEditorStore.getState();
+      const isFlyNavigationActive =
+        state.viewportNavMode === 'fly' || isRightMouseHeldRef.current || e.altKey;
 
       // Escape key to deselect object
       if (e.key === 'Escape') {
         e.preventDefault();
         selectObject(null);
-        useEditorStore.getState().setBoxSelectToolActive?.(false);
+        state.setBoxSelectToolActive?.(false);
+        return;
+      }
+
+      // Zoom In / Out with + / = and - / _
+      if ((e.key === '=' || e.key === '+') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('trigger-zoom-step', { detail: { direction: 'in' } }));
+        return;
+      }
+      if ((e.key === '-' || e.key === '_') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('trigger-zoom-step', { detail: { direction: 'out' } }));
+        return;
+      }
+
+      // Standard camera view shortcuts: 1=Front, 2=Side, 3=Top, 4=3D Orbit, P=Persp/Ortho, M=Reset View
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lowerKey = e.key.toLowerCase();
+        if (e.key === '1') {
+          e.preventDefault();
+          setActiveAxisView('Front');
+          setCameraType('orthographic');
+          setAxisUpdateId((n) => n + 1);
+          return;
+        }
+        if (e.key === '2') {
+          e.preventDefault();
+          setActiveAxisView('Side');
+          setCameraType('orthographic');
+          setAxisUpdateId((n) => n + 1);
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          setActiveAxisView('Top');
+          setCameraType('orthographic');
+          setAxisUpdateId((n) => n + 1);
+          return;
+        }
+        if (e.key === '4') {
+          e.preventDefault();
+          setActiveAxisView('3D');
+          setCameraType('perspective');
+          setAxisUpdateId((n) => n + 1);
+          return;
+        }
+        if (lowerKey === 'p') {
+          e.preventDefault();
+          const nextType = state.cameraType === 'perspective' ? 'orthographic' : 'perspective';
+          setCameraType(nextType);
+          return;
+        }
+        if (lowerKey === 'm') {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('trigger-reset-camera'));
+          return;
+        }
       }
 
       // B: Toggle Box Marquee Select Tool
       if (e.key.toLowerCase() === 'b' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        useEditorStore.getState().toggleBoxSelectTool?.();
+        state.toggleBoxSelectTool?.();
       }
 
       // V: Pointer Select Mode
       if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        useEditorStore.getState().setBoxSelectToolActive?.(false);
+        state.setBoxSelectToolActive?.(false);
       }
 
-      // W or T: Set transform mode to Translate
-      if (e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 't') {
-        e.preventDefault();
-        useEditorStore.getState().setBoxSelectToolActive?.(false);
-        setTransformMode('translate');
-      }
+      // Guard WASD / Q / E transform shortcuts when user is actively flying with WASD/QE
+      if (!isFlyNavigationActive && !e.ctrlKey && !e.metaKey) {
+        // W or T: Set transform mode to Translate
+        if (e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          state.setBoxSelectToolActive?.(false);
+          setTransformMode('translate');
+        }
 
-      // Q: Toggle coordinate transform space
-      if (e.key.toLowerCase() === 'q') {
-        e.preventDefault();
-        const currentSpace = useEditorStore.getState().transformSpace;
-        useEditorStore.getState().setTransformSpace(currentSpace === 'local' ? 'world' : 'local');
-      }
+        // Q: Toggle coordinate transform space
+        if (e.key.toLowerCase() === 'q') {
+          e.preventDefault();
+          const currentSpace = state.transformSpace;
+          state.setTransformSpace(currentSpace === 'local' ? 'world' : 'local');
+        }
 
-      // E: Set transform mode to Rotate
-      if (e.key.toLowerCase() === 'e') {
-        e.preventDefault();
-        setTransformMode('rotate');
-      }
+        // E: Set transform mode to Rotate
+        if (e.key.toLowerCase() === 'e') {
+          e.preventDefault();
+          setTransformMode('rotate');
+        }
 
-      // R or S: Set transform mode to Scale
-      if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        setTransformMode('scale');
+        // R or S: Set transform mode to Scale
+        if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          setTransformMode('scale');
+        }
+      } else if (!e.ctrlKey && !e.metaKey && !isFlyNavigationActive) {
+        // T still switches Translate
+        if (e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          setTransformMode('translate');
+        }
       }
 
       // F: Focus / Frame Selected Object or Recenter Scene
@@ -6685,7 +7734,7 @@ export function Viewport() {
       // L: Toggle Camera Orbit Lock
       if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        useEditorStore.getState().toggleCameraOrbitLock();
+        state.toggleCameraOrbitLock();
       }
 
       // Home: Reset Camera Orbit
@@ -6694,21 +7743,23 @@ export function Viewport() {
         window.dispatchEvent(new CustomEvent('trigger-reset-camera'));
       }
 
-      // Delete or Backspace: Remove selected object
+      // Delete or Backspace: Remove selected overlay or scene object
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedObjectId) {
-          const selectedObj = useEditorStore.getState().objects[selectedObjectId];
+        if (state.selectedFaceOverlay) {
+          e.preventDefault();
+          state.clearFaceOverlay(state.selectedFaceOverlay);
+        } else if (selectedObjectId) {
+          const selectedObj = state.objects[selectedObjectId];
           // Prevent deleting the root image target
           if (selectedObj && selectedObj.type !== 'imageTarget') {
             e.preventDefault();
-            useEditorStore.getState().removeObject(selectedObjectId);
+            state.removeObject(selectedObjectId);
           }
         }
       }
 
-      // Ctrl+D or Cmd+D or D: Duplicate selected objects / selection
-      if (e.key.toLowerCase() === 'd') {
-        const state = useEditorStore.getState();
+      // Ctrl+D or Cmd+D (or D when not in fly mode): Duplicate selected objects / selection
+      if (e.key.toLowerCase() === 'd' && ((e.ctrlKey || e.metaKey) || !isFlyNavigationActive)) {
         if (state.selectedObjectId || state.selectedObjectIds.length > 0) {
           e.preventDefault();
           state.duplicateSelection();
@@ -6718,23 +7769,23 @@ export function Viewport() {
       // Ctrl+C or Cmd+C / Ctrl+V or Cmd+V
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
         if (selectedObjectId) {
-          const selectedObj = useEditorStore.getState().objects[selectedObjectId];
+          const selectedObj = state.objects[selectedObjectId];
           if (selectedObj && selectedObj.type !== 'imageTarget') {
             e.preventDefault();
-            useEditorStore.getState().copyObject(selectedObjectId);
+            state.copyObject(selectedObjectId);
           }
         }
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
-        useEditorStore.getState().pasteObject();
+        state.pasteObject();
       }
 
       // Ctrl+Z / Cmd+Z: Undo
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        useEditorStore.getState().undo();
+        state.undo();
       }
 
       // Ctrl+Y / Cmd+Y or Ctrl+Shift+Z: Redo
@@ -6743,15 +7794,40 @@ export function Viewport() {
         ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z')
       ) {
         e.preventDefault();
-        useEditorStore.getState().redo();
+        state.redo();
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setIsSpacePanHeld(false);
+      if (!e.altKey) setIsAltOrbitHeld(false);
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button === 2) isRightMouseHeldRef.current = true;
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.button === 2) isRightMouseHeldRef.current = false;
+    };
+    const handleBlur = () => {
+      setIsSpacePanHeld(false);
+      setIsAltOrbitHeld(false);
+      isRightMouseHeldRef.current = false;
+    };
+
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('blur', handleBlur);
     };
-  }, [selectObject, setTransformMode, setTransformSpace]);
+  }, [selectObject, setTransformMode, setTransformSpace, setCameraType]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -6951,8 +8027,9 @@ export function Viewport() {
     }
 
     try {
-      // Find 3D WebGL Canvas
-      const webglCanvas = document.querySelector('canvas') as HTMLCanvasElement;
+      // Find active 3D WebGL Canvas (prefer Preview container when open)
+      const webglCanvas = (previewCanvasContainerRef.current?.querySelector('canvas') ||
+        document.querySelector('canvas')) as HTMLCanvasElement;
       const activeVideo = (bgType === 'webcam' ? webCamRef.current : videoRef.current) as HTMLVideoElement;
 
       // Composite onto high-res canvas
@@ -6965,10 +8042,20 @@ export function Viewport() {
       const ctx = offscreen.getContext('2d');
 
       if (ctx) {
-        // 1. Draw video background
+        // 1. Draw video background (mirror horizontally in webcam Face AR mode to match selfie preview)
         if (activeVideo && activeVideo.videoWidth > 0) {
           try {
-            ctx.drawImage(activeVideo, 0, 0, width, height);
+            const shouldMirror =
+              bgType === 'webcam' && (useEditorStore.getState().settings?.trackingMode || 'image') === 'face';
+            if (shouldMirror) {
+              ctx.save();
+              ctx.translate(width, 0);
+              ctx.scale(-1, 1);
+              ctx.drawImage(activeVideo, 0, 0, width, height);
+              ctx.restore();
+            } else {
+              ctx.drawImage(activeVideo, 0, 0, width, height);
+            }
           } catch (e) {
             ctx.fillStyle = '#0a0a0c';
             ctx.fillRect(0, 0, width, height);
@@ -6987,10 +8074,10 @@ export function Viewport() {
           }
         }
 
-        const dataUrl = offscreen.toDataURL('image/png', 0.95);
+        const dataUrl = offscreen.toDataURL('image/png', 0.96);
         setSnapshotDataUrl(dataUrl);
-        setSnapshotInitialWatermark(options.screenshotWatermark || 'Captured with AR Studio');
-        setSnapshotIncludeTimestamp(options.screenshotIncludeTimestamp !== false);
+        setSnapshotInitialWatermark(options.screenshotWatermark || 'Captured with papAR Forge');
+        setSnapshotIncludeTimestamp(Boolean(options.screenshotIncludeTimestamp));
 
         if (options.screenshotDirectDownload || options.directDownload) {
           const d = new Date();
@@ -7040,23 +8127,50 @@ export function Viewport() {
 
   const triggerSnapshot = () => {
     captureARSnapshot({
-      screenshotWatermark: 'Captured with AR Studio',
-      screenshotIncludeTimestamp: true,
+      screenshotWatermark: 'Captured with papAR Forge',
+      screenshotIncludeTimestamp: false,
       screenshotSound: true,
       screenshotFlash: true,
     });
   };
 
   const resetTracking = () => {
+    if (trackingTimerRef.current) {
+      clearTimeout(trackingTimerRef.current);
+      trackingTimerRef.current = null;
+    }
     setTrackingStable(false);
-    const timer = setTimeout(() => {
+    setTrackingLost(true);
+    const store = useEditorStore.getState();
+    const trackingMode = store.settings?.trackingMode || 'image';
+    if (bgType === 'webcam' && trackingMode === 'face' && liveMediaPipeFaceState.active) {
+      liveMediaPipeFaceState.detected = false;
+      liveMediaPipeFaceState.hasPose = false;
+      store.setPreviewEngineStatus({ mode: 'simulator', state: 'searching', label: 'Searching Face…' });
+      store.appendLogMessage('Face tracking reset — searching webcam for face…', 'info', 'Face Tracking');
+      return;
+    }
+    if (trackingMode === 'face') {
+      store.setPreviewEngineStatus({ mode: 'simulator', state: 'lost', label: 'Face Lost' });
+      store.appendLogMessage('Face lost — recentering face alignment…', 'warning', 'Face Tracking');
+    } else {
+      store.appendLogMessage('Tracking reset — searching for target…', 'info', 'AR Tracking');
+    }
+    trackingTimerRef.current = setTimeout(() => {
+      if (!isViewportMountedRef.current) return;
       setTrackingStable(true);
-    }, 1800);
+      setTrackingLost(false);
+      const s = useEditorStore.getState();
+      if ((s.settings?.trackingMode || 'image') === 'face') {
+        s.setPreviewEngineStatus({ mode: 'simulator', state: 'detected', label: 'Face Detected' });
+        s.appendLogMessage('Simulator Face Detected — Face AR anchors locked', 'success', 'Face Tracking');
+      }
+    }, 1400);
   };
 
   if (isPreviewMode) {
     return (
-      <div className={`w-full h-full bg-[#0a0a0a] flex items-center justify-center ${showBezel ? 'p-4' : 'p-0'} select-none relative overflow-hidden`}>
+      <div className={`theme-lock-dark w-full h-full bg-[#0a0a0a] flex items-center justify-center ${showBezel ? 'p-4' : 'p-0'} select-none relative overflow-hidden`}>
         <style>{`
           @keyframes scan-laser {
             0%, 100% { top: 20%; opacity: 0.1; }
@@ -7076,7 +8190,7 @@ export function Viewport() {
 
         {/* Outer Workspace HUD */}
         <GlassCard variant="dark" blur="md" className="absolute top-4 left-4 z-40 px-3 py-1.5 rounded-lg text-xs flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
+          <div className="w-2 h-2 rounded-full bg-[#10b981]" />
           <span className="font-mono text-[#AAA]">WORKSPACE: SIMULATOR ACTIVE</span>
         </GlassCard>
         
@@ -7117,9 +8231,40 @@ export function Viewport() {
             {/* Camera backgrounds absolute behind canvas */}
             <div className="absolute inset-0 z-0">
               {bgType === 'webcam' ? (
-                <video ref={webCamRef} autoPlay playsInline muted className="w-full h-full object-cover opacity-70" />
+                <>
+                  <video
+                    ref={webCamRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={cn(
+                      'w-full h-full object-cover opacity-100',
+                      (settings.trackingMode || 'image') === 'face' && '-scale-x-100'
+                    )}
+                  />
+                  {(settings.trackingMode || 'image') === 'face' && (
+                    <>
+                      <canvas
+                        ref={faceDebugCanvasRef}
+                        className="absolute inset-0 w-full h-full pointer-events-none z-20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSimFaceDebug((prev) => !prev)}
+                        className={cn(
+                          'absolute top-12 right-3 z-30 px-2.5 py-1 rounded-lg border text-[10px] font-semibold backdrop-blur-md transition-colors cursor-pointer',
+                          showSimFaceDebug
+                            ? 'bg-cyan-950/85 border-cyan-400/60 text-cyan-100 hover:bg-cyan-900/90'
+                            : 'bg-slate-900/75 border-white/15 text-slate-200 hover:bg-slate-800/90'
+                        )}
+                      >
+                        {showSimFaceDebug ? 'Debug Mesh: ON' : 'Debug Mesh: OFF'}
+                      </button>
+                    </>
+                  )}
+                </>
               ) : (
-                <video ref={videoRef} src={VIDEO_URLS[bgType]} autoPlay loop playsInline muted className="w-full h-full object-cover opacity-70" />
+                <video ref={videoRef} src={VIDEO_URLS[bgType]} autoPlay loop playsInline muted className="w-full h-full object-cover opacity-75" />
               )}
               {/* Cinematic color correction filters for simulated camera feed */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/30 pointer-events-none" />
@@ -7163,82 +8308,135 @@ export function Viewport() {
               }}
             >
               <ErrorBoundary
-                resetKeys={[activeSceneId, currentProjectId]}
-                fallback={(error, reset) => (
+                resetKeys={[activeSceneId, currentProjectId, canvasMountNonce]}
+                onError={(err) => {
+                  markWebGLContextLost();
+                  if (/WebGL/i.test(err?.message || '')) {
+                    scheduleAutoWebGLRecovery(err.message);
+                  }
+                }}
+                fallback={(_error, reset) => (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/95 text-white p-6 z-50 text-center">
                     <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mb-3 text-emerald-400">
                       <Camera size={22} />
                     </div>
-                    <h4 className="text-sm font-bold text-white mb-1">AR Simulator Reloading</h4>
+                    <h4 className="text-sm font-bold text-white mb-1">3D Simulator Context Paused</h4>
                     <p className="text-[11px] text-gray-400 max-w-xs mb-4">
-                      The WebGL simulator context is refreshing.
+                      The browser paused or blocked the 3D WebGL context. Your scene objects and settings remain safe.
                     </p>
-                    <button
-                      onClick={() => reset()}
-                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
-                    >
-                      Resume Simulator
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          retryWebGLViewport();
+                          reset();
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
+                      >
+                        Retry 3D Simulator
+                      </button>
+                      <button
+                        onClick={() => window.location.reload()}
+                        className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-all cursor-pointer"
+                      >
+                        Reload Page
+                      </button>
+                    </div>
                   </div>
                 )}
               >
-                <Canvas 
-                  camera={{ position: settings.trackingMode === 'face' ? [0, -0.58, 0.05] : [0, -4, 4], fov: 50, near: 0.02, up: [0, 0, 1] }}
-                  onPointerMissed={handlePointerMissed}
-                  dpr={[1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
-                  performance={{ min: 0.5, max: 1.0 }}
-                  gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true, failIfMajorPerformanceCaveat: false }}
-                  onCreated={({ gl }) => {
-                    gl.domElement.addEventListener('webglcontextlost', (e) => {
-                      e.preventDefault();
-                      console.warn('Preview WebGL context lost handled');
-                    }, false);
-                  }}
-                >
-                  
-                  <AutoSceneLightingEngine />
-                  <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={previewOrbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
+                {webglBlockedReason || webglContextLost ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/95 text-white p-6 z-50 text-center">
+                    <div className="w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center mb-3 text-blue-300">
+                      <RefreshCw size={20} className={webglAutoRecovering ? 'animate-spin' : ''} />
+                    </div>
+                    <h4 className="text-sm font-semibold text-white mb-1">
+                      {webglAutoRecovering
+                        ? 'Restoring 3D simulator…'
+                        : webglContextLost
+                          ? 'WebGL Context Interrupted'
+                          : 'WebGL Context Unavailable'}
+                    </h4>
+                    <p className="text-[11px] text-slate-400 max-w-xs mb-4 leading-relaxed">
+                      {webglAutoRecovering
+                        ? 'Retrying automatically with lighter graphics settings to keep your scene running.'
+                        : webglBlockedReason || 'Your browser temporarily paused the 3D graphics context. Reload or retry to restore 3D rendering.'}
+                    </p>
+                    {!webglAutoRecovering && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={retryWebGLViewport}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-lg transition-all cursor-pointer"
+                        >
+                          Retry 3D Simulator
+                        </button>
+                        <button
+                          onClick={() => window.location.reload()}
+                          className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-all cursor-pointer"
+                        >
+                          Reload Studio
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <Canvas 
+                    key={`preview-canvas-${canvasMountNonce}-t${webglGpuTier}`}
+                    camera={{ position: settings.trackingMode === 'face' ? [0, -0.48, 0.01] : [0, -4, 4], fov: 50, near: 0.02, up: [0, 0, 1] }}
+                    onPointerMissed={handlePointerMissed}
+                    dpr={webglGpuTier > 0 || isSoftwareWebGL() ? 1 : [1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
+                    performance={{ min: 0.5, max: 1.0 }}
+                    gl={createSafeCanvasGL}
+                    onCreated={({ gl, scene }) => {
+                      scene.background = null;
+                      gl.setClearColor(0x000000, 0);
+                      attachCanvasContextHandlers(gl, 'Preview', scene);
+                    }}
+                  >
+                    
+                    <AutoSceneLightingEngine />
+                    <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={previewOrbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
 
-                  {rootObjects.map(id => (
-                    <MemoizedObjectRenderer key={id} id={id} />
-                  ))}
+                    {rootObjects.map(id => (
+                      <MemoizedObjectRenderer key={id} id={id} />
+                    ))}
 
-                  {(settings.trackingMode === 'surface' || settings.trackingMode === 'world') && (
-                    <InteractiveWorldSurfacePreviewStage orbitControlsRef={previewOrbitControlsRef} />
-                  )}
+                    {(settings.trackingMode === 'surface' || settings.trackingMode === 'world') && (
+                      <InteractiveWorldSurfacePreviewStage orbitControlsRef={previewOrbitControlsRef} />
+                    )}
 
-                  <OrbitControls 
-                    ref={previewOrbitControlsRef} 
-                    enabled={!isDraggableDragging} 
-                    enableRotate={!isDraggableDragging && !isPlanarOrthographicView} 
-                    enablePan={!isDraggableDragging}
-                    enableZoom={!isDraggableDragging}
-                    screenSpacePanning={true}
-                    mouseButtons={
-                      isPlanarOrthographicView ? {
-                        LEFT: THREE.MOUSE.PAN,
-                        MIDDLE: THREE.MOUSE.DOLLY,
-                        RIGHT: THREE.MOUSE.PAN
-                      } : {
-                        LEFT: THREE.MOUSE.ROTATE,
-                        MIDDLE: THREE.MOUSE.DOLLY,
-                        RIGHT: THREE.MOUSE.PAN
+                    <OrbitControls 
+                      ref={previewOrbitControlsRef} 
+                      enabled={!isDraggableDragging} 
+                      enableRotate={!isDraggableDragging && !isPlanarOrthographicView} 
+                      enablePan={!isDraggableDragging}
+                      enableZoom={!isDraggableDragging}
+                      screenSpacePanning={true}
+                      mouseButtons={
+                        isPlanarOrthographicView ? {
+                          LEFT: THREE.MOUSE.PAN,
+                          MIDDLE: THREE.MOUSE.DOLLY,
+                          RIGHT: THREE.MOUSE.PAN
+                        } : {
+                          LEFT: THREE.MOUSE.ROTATE,
+                          MIDDLE: THREE.MOUSE.DOLLY,
+                          RIGHT: THREE.MOUSE.PAN
+                        }
                       }
-                    }
-                    touches={
-                      isPlanarOrthographicView ? {
-                        ONE: THREE.TOUCH.PAN,
-                        TWO: THREE.TOUCH.DOLLY_PAN
-                      } : {
-                        ONE: THREE.TOUCH.ROTATE,
-                        TWO: THREE.TOUCH.DOLLY_PAN
+                      touches={
+                        isPlanarOrthographicView ? {
+                          ONE: THREE.TOUCH.PAN,
+                          TWO: THREE.TOUCH.DOLLY_PAN
+                        } : {
+                          ONE: THREE.TOUCH.ROTATE,
+                          TWO: THREE.TOUCH.DOLLY_PAN
+                        }
                       }
-                    }
-                    makeDefault 
-                  />
-                  <BloomEffect />
-                  <PerformanceTracker />
-                </Canvas>
+                      makeDefault 
+                    />
+                    <BloomEffect />
+                    <PerformanceTracker />
+                  </Canvas>
+                )}
               </ErrorBoundary>
             </div>
 
@@ -7302,42 +8500,68 @@ export function Viewport() {
               {/* Tracking-specific live Preview HUD (Face, Surface, World, Image) */}
               <TrackingPreviewHUD
                 trackingStable={trackingStable}
+                trackingLost={trackingLost}
                 onResetTracking={resetTracking}
                 orbitControlsRef={previewOrbitControlsRef}
                 canvasContainerRef={previewCanvasContainerRef}
               />
 
+              {/* Low-light torch suggestion prompt (shown only when torch is supported & off) */}
+              {torchSupported && isLowLight && !torchEnabled && !lowLightDismissed && (
+                <div className="mb-2 flex justify-center pointer-events-auto">
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/88 border border-amber-400/50 text-white text-[11px] shadow-xl backdrop-blur-md">
+                    <Flashlight size={13} className="text-amber-300 shrink-0" />
+                    <span className="font-medium">Low light detected</span>
+                    <button
+                      type="button"
+                      onClick={handleToggleTorch}
+                      className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10.5px] cursor-pointer transition-colors"
+                    >
+                      Turn on Torch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLowLightDismissed(true)}
+                      className="p-0.5 text-slate-300 hover:text-white cursor-pointer"
+                      aria-label="Dismiss low light prompt"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Bottom Interactive HUD Dock Panel */}
-              <div className="bg-black/60 border border-white/10 p-2 rounded-2xl flex items-center justify-between pointer-events-auto shadow-2xl backdrop-blur-md">
+              <div className="bg-black/65 border border-white/15 p-2 rounded-2xl flex items-center justify-between pointer-events-auto shadow-2xl backdrop-blur-md">
                 
                 {/* Environment changer */}
                 <div className="flex flex-col gap-1">
-                  <span className="text-[7px] text-[#888] font-mono font-bold uppercase select-none tracking-wider">Feed Source</span>
+                  <span className="text-[7px] text-slate-300 font-mono font-bold uppercase select-none tracking-wider">Feed Source</span>
                   <div className="flex items-center gap-1">
                     <button 
                       onClick={() => setBgType('office')}
-                      className={`p-1.5 rounded transition-colors ${bgType === 'office' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/10 text-white/60'}`}
+                      className={`p-1.5 rounded transition-colors ${bgType === 'office' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/15 text-white/75'}`}
                       title="Office Desk simulated scene"
                     >
                       <Tv size={12} />
                     </button>
                     <button 
                       onClick={() => setBgType('livingroom')}
-                      className={`p-1.5 rounded transition-colors ${bgType === 'livingroom' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/10 text-white/60'}`}
+                      className={`p-1.5 rounded transition-colors ${bgType === 'livingroom' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/15 text-white/75'}`}
                       title="Living Room simulated scene"
                     >
                       <Tv size={12} className="rotate-90" />
                     </button>
                     <button 
                       onClick={() => setBgType('techlab')}
-                      className={`p-1.5 rounded transition-colors ${bgType === 'techlab' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/10 text-white/60'}`}
+                      className={`p-1.5 rounded transition-colors ${bgType === 'techlab' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-white/15 text-white/75'}`}
                       title="Tech Lab simulated scene"
                     >
                       <Tv size={12} className="stroke-[2.5]" />
                     </button>
                     <button 
                       onClick={() => setBgType('webcam')}
-                      className={`p-1.5 rounded transition-colors ${bgType === 'webcam' ? 'bg-blue-600 text-white animate-pulse' : 'hover:bg-white/10 text-white/60'}`}
+                      className={`p-1.5 rounded transition-colors cursor-pointer ${bgType === 'webcam' ? 'bg-emerald-600 text-white shadow-sm' : 'hover:bg-white/15 text-white/75'}`}
                       title="Connect real computer webcam"
                     >
                       <Camera size={12} />
@@ -7345,23 +8569,42 @@ export function Viewport() {
                   </div>
                 </div>
 
-                {/* Central Capture Photo trigger */}
+                {/* Central Capture PNG Screenshot trigger */}
                 <button 
                   onClick={triggerSnapshot}
-                  className="w-11 h-11 rounded-full border-4 border-white flex items-center justify-center bg-transparent active:scale-90 hover:bg-white/15 transition-all shadow-lg text-white"
-                  title="Capture snapshot photo"
+                  className="w-11 h-11 rounded-full border-4 border-white flex items-center justify-center bg-transparent active:scale-90 hover:bg-white/20 transition-all shadow-lg text-white cursor-pointer"
+                  title="Capture PNG screenshot & share"
                 >
                   <Camera size={18} className="fill-current text-white" />
                 </button>
 
-                {/* Frame configuration & tracking resets */}
+                {/* Frame configuration, torch & tracking resets */}
                 <div className="flex flex-col gap-1 items-end">
-                  <span className="text-[7px] text-[#888] font-mono font-bold uppercase select-none tracking-wider">Utilities</span>
+                  <span className="text-[7px] text-slate-300 font-mono font-bold uppercase select-none tracking-wider">Utilities</span>
                   <div className="flex items-center gap-1.5">
+                    {/* Hardware Torch Toggle (shown only when device camera exposes torch) */}
+                    {torchSupported && (
+                      <button
+                        type="button"
+                        onClick={handleToggleTorch}
+                        className={`p-1.5 rounded transition-colors cursor-pointer ${
+                          torchEnabled
+                            ? 'bg-amber-500 text-slate-950 shadow-sm'
+                            : isLowLight
+                              ? 'bg-amber-500/25 text-amber-300 border border-amber-400/50 animate-pulse'
+                              : 'text-white/80 hover:bg-white/15'
+                        }`}
+                        title={torchEnabled ? 'Turn off flashlight / torch' : 'Turn on flashlight / torch'}
+                        aria-label="Toggle camera torch"
+                      >
+                        {torchEnabled ? <Flashlight size={12} /> : <FlashlightOff size={12} />}
+                      </button>
+                    )}
+
                     {/* Bezel Toggle */}
                     <button 
                       onClick={() => setShowBezel(!showBezel)}
-                      className={`p-1.5 rounded transition-colors ${showBezel ? 'bg-white/10 text-white' : 'text-white/60 hover:bg-white/10'}`}
+                      className={`p-1.5 rounded transition-colors ${showBezel ? 'bg-white/15 text-white' : 'text-white/75 hover:bg-white/15'}`}
                       title="Toggle simulated smartphone border"
                     >
                       <Smartphone size={12} />
@@ -7370,7 +8613,7 @@ export function Viewport() {
                     {/* Reset Tracking */}
                     <button 
                       onClick={resetTracking}
-                      className="p-1.5 rounded hover:bg-white/10 text-white/80 transition-colors"
+                      className="p-1.5 rounded hover:bg-white/15 text-white/85 transition-colors"
                       title="Calibrate / Re-align AR Tracking"
                     >
                       <RefreshCw size={12} />
@@ -7420,133 +8663,197 @@ export function Viewport() {
         onDrop={handleDrop}
       >
         <ErrorBoundary
-          resetKeys={[activeSceneId, currentProjectId]}
-          fallback={(error, reset) => (
+          resetKeys={[activeSceneId, currentProjectId, canvasMountNonce]}
+          onError={(err) => {
+            markWebGLContextLost();
+            if (/WebGL/i.test(err?.message || '')) {
+              scheduleAutoWebGLRecovery(err.message);
+            }
+          }}
+          fallback={(_error, reset) => (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#141418] text-white p-6 z-50 text-center">
               <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-4 text-amber-400">
                 <Sparkles size={28} />
               </div>
               <h3 className="text-base font-bold text-white mb-2">3D Viewport Recovered</h3>
               <p className="text-xs text-gray-400 text-center max-w-md mb-5 leading-relaxed">
-                The 3D WebGL rendering context was refreshed. Your scene objects, hierarchy, and project data are safe.
+                The 3D WebGL rendering context could not start or was blocked by the browser. Your scene objects, hierarchy, and project data are safe.
               </p>
-              <button
-                onClick={() => {
-                  reset();
-                  useEditorStore.getState().selectObject(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-              >
-                <RefreshCw size={13} />
-                <span>Restart 3D Engine</span>
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => {
+                    retryWebGLViewport();
+                    reset();
+                    useEditorStore.getState().selectObject(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                >
+                  <RefreshCw size={13} />
+                  <span>Retry 3D Engine</span>
+                </button>
+                <button
+                  onClick={() => window.location.reload()}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Reload Studio
+                </button>
+              </div>
             </div>
           )}
         >
-          <Canvas 
-            camera={{ position: settings.trackingMode === 'face' ? [0, -0.58, 0.05] : [0, -4, 4], fov: 50, near: 0.02, up: [0, 0, 1] }}
-            onPointerMissed={handlePointerMissed}
-            dpr={[1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
-            performance={{ min: 0.5, max: 1.0 }}
-            gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance', antialias: true, failIfMajorPerformanceCaveat: false }}
-            onCreated={({ gl }) => {
-              gl.domElement.addEventListener('webglcontextlost', (e) => {
-                e.preventDefault();
-                console.warn('Editor WebGL context lost handled');
-              }, false);
-            }}
-          >
-            {cameraType === 'orthographic' ? (
-              <OrthographicCamera
-                makeDefault
-                position={settings.trackingMode === 'face' ? [0, -0.58, 0.05] : [0, -4, 4]}
-                zoom={settings.trackingMode === 'face' ? 320 : 80}
-                near={-1000}
-                far={1000}
-                up={[0, 0, 1]}
-              />
-            ) : (
-              <PerspectiveCamera
-                makeDefault
-                position={settings.trackingMode === 'face' ? [0, -0.58, 0.05] : [0, -4, 4]}
-                fov={50}
-                near={0.02}
-                far={1000}
-                up={[0, 0, 1]}
-              />
-            )}
-            <SelectionMarquee orbitControlsRef={orbitControlsRef} />
-            <SceneRefCapturer sceneRef={sceneRef} />
-            <AutoSceneLightingEngine />
-            <StudioEnvironment />
-            <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={orbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
+          {webglBlockedReason || webglContextLost ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0F1420] text-white p-6 z-50 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center mb-4 text-blue-300">
+                <RefreshCw size={24} className={webglAutoRecovering ? 'animate-spin' : ''} />
+              </div>
+              <h3 className="text-base font-semibold text-white mb-2">
+                {webglAutoRecovering
+                  ? 'Restoring 3D viewport with lighter graphics…'
+                  : webglContextLost
+                    ? '3D WebGL Context Interrupted'
+                    : '3D WebGL Context Blocked'}
+              </h3>
+              <p className="text-xs text-slate-400 text-center max-w-md mb-5 leading-relaxed">
+                {webglAutoRecovering
+                  ? 'Your browser temporarily paused the graphics context. Reconnecting automatically — all scene objects and edits are safe.'
+                  : webglBlockedReason || 'Your browser paused WebGL rendering to protect GPU stability. Your scene objects and project are preserved.'}
+              </p>
+              {!webglAutoRecovering && (
+                <div className="flex items-center gap-2.5">
+                  <button
+                    onClick={retryWebGLViewport}
+                    className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-lg shadow-blue-500/25 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Retry 3D Engine</span>
+                  </button>
+                  <button
+                    onClick={() => window.location.reload()}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    Reload Studio
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Canvas 
+              key={`editor-canvas-${canvasMountNonce}-t${webglGpuTier}`}
+              camera={{ position: settings.trackingMode === 'face' ? [0, -0.48, 0.01] : [0, -4, 4], fov: 50, near: 0.02, up: [0, 0, 1] }}
+              onPointerMissed={handlePointerMissed}
+              dpr={webglGpuTier > 0 || isSoftwareWebGL() ? 1 : [1, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5)]}
+              performance={{ min: 0.5, max: 1.0 }}
+              gl={createSafeCanvasGL}
+              onCreated={({ gl, scene }) => {
+                attachCanvasContextHandlers(gl, 'Editor', scene);
+              }}
+            >
+              {cameraType === 'orthographic' ? (
+                <OrthographicCamera
+                  makeDefault
+                  position={settings.trackingMode === 'face' ? [0, -0.48, 0.01] : [0, -4, 4]}
+                  zoom={settings.trackingMode === 'face' ? 320 : 80}
+                  near={-1000}
+                  far={1000}
+                  up={[0, 0, 1]}
+                />
+              ) : (
+                <PerspectiveCamera
+                  makeDefault
+                  position={settings.trackingMode === 'face' ? [0, -0.48, 0.01] : [0, -4, 4]}
+                  fov={50}
+                  near={0.02}
+                  far={1000}
+                  up={[0, 0, 1]}
+                />
+              )}
+              <SelectionMarquee orbitControlsRef={orbitControlsRef} />
+              <SceneRefCapturer sceneRef={sceneRef} />
+              <AutoSceneLightingEngine />
+              <StudioEnvironment />
+              <CameraController activeAxisView={activeAxisView} axisUpdateId={axisUpdateId} orbitControlsRef={orbitControlsRef} onResetTo3D={() => setActiveAxisView('3D')} />
 
-            {!isPreviewMode && (
-              <>
-                <EditorScaleReferenceCues />
-                <EditorGhostPlacementReticle />
-              </>
-            )}
+              {!isPreviewMode && (
+                <>
+                  <EditorScaleReferenceCues />
+                  <EditorGhostPlacementReticle />
+                </>
+              )}
 
-            {rootObjects.map(id => (
-              <MemoizedObjectRenderer key={id} id={id} />
-            ))}
+              {rootObjects.map(id => (
+                <MemoizedObjectRenderer key={id} id={id} />
+              ))}
 
-            <TransformController orbitControlsRef={orbitControlsRef} activeAxisView={activeAxisView} />
-            <SelectionHighlight3D />
-            <ScaleSnapGridVisualizer />
-            <ProjectedPositionsUpdater />
-            <ThumbnailCapturer />
+              <TransformController orbitControlsRef={orbitControlsRef} activeAxisView={activeAxisView} />
+              <SelectionHighlight3D />
+              <ScaleSnapGridVisualizer />
+              <ProjectedPositionsUpdater />
+              <ThumbnailCapturer />
 
-            {!isPreviewMode && (
-              <GizmoHelper 
-                alignment="top-right" 
-                margin={[
-                  typeof window !== 'undefined' && window.innerWidth < 768 ? 55 : 70, 
-                  typeof window !== 'undefined' && window.innerWidth < 768 ? 140 : 75
-                ]}
-              >
-                <ZUpGizmoViewport onSelectAxisView={handleSelectAxisView} />
-              </GizmoHelper>
-            )}
+              {!isPreviewMode && (
+                <GizmoHelper 
+                  alignment="top-right" 
+                  margin={[
+                    typeof window !== 'undefined' && window.innerWidth < 768 ? 55 : 70, 
+                    typeof window !== 'undefined' && window.innerWidth < 768 ? 140 : 75
+                  ]}
+                >
+                  <ZUpGizmoViewport onSelectAxisView={handleSelectAxisView} />
+                </GizmoHelper>
+              )}
 
-            <OrbitControls 
-              ref={orbitControlsRef} 
-              enabled={!isDraggableDragging && !cameraOrbitLocked} 
-              enableRotate={!isDraggableDragging && !cameraOrbitLocked && !isPlanarOrthographicView} 
-              enablePan={!isDraggableDragging && !cameraOrbitLocked} 
-              enableZoom={!isDraggableDragging && !cameraOrbitLocked}
-              screenSpacePanning={true}
-              mouseButtons={
-                isPlanarOrthographicView ? {
-                  LEFT: THREE.MOUSE.PAN,
-                  MIDDLE: THREE.MOUSE.DOLLY,
-                  RIGHT: THREE.MOUSE.PAN
-                } : {
-                  LEFT: THREE.MOUSE.ROTATE,
-                  MIDDLE: THREE.MOUSE.DOLLY,
-                  RIGHT: THREE.MOUSE.PAN
+              <OrbitControls 
+                ref={orbitControlsRef} 
+                enabled={!isDraggableDragging && !cameraOrbitLocked} 
+                enableRotate={!isDraggableDragging && !cameraOrbitLocked && !isPlanarOrthographicView && !isSpacePanHeld} 
+                enablePan={!isDraggableDragging && !cameraOrbitLocked} 
+                enableZoom={!isDraggableDragging && !cameraOrbitLocked}
+                enableDamping={true}
+                dampingFactor={0.08}
+                screenSpacePanning={true}
+                mouseButtons={
+                  isSpacePanHeld ? {
+                    LEFT: THREE.MOUSE.PAN,
+                    MIDDLE: THREE.MOUSE.DOLLY,
+                    RIGHT: THREE.MOUSE.PAN
+                  } : isAltOrbitHeld ? {
+                    LEFT: THREE.MOUSE.ROTATE,
+                    MIDDLE: THREE.MOUSE.PAN,
+                    RIGHT: THREE.MOUSE.PAN
+                  } : isPlanarOrthographicView ? {
+                    LEFT: THREE.MOUSE.PAN,
+                    MIDDLE: THREE.MOUSE.DOLLY,
+                    RIGHT: THREE.MOUSE.PAN
+                  } : viewportNavMode === 'trackpad' ? {
+                    LEFT: THREE.MOUSE.ROTATE,
+                    MIDDLE: THREE.MOUSE.PAN,
+                    RIGHT: THREE.MOUSE.PAN
+                  } : {
+                    LEFT: THREE.MOUSE.ROTATE,
+                    MIDDLE: THREE.MOUSE.DOLLY,
+                    RIGHT: THREE.MOUSE.PAN
+                  }
                 }
-              }
-              touches={
-                isPlanarOrthographicView ? {
-                  ONE: THREE.TOUCH.PAN,
-                  TWO: THREE.TOUCH.DOLLY_PAN
-                } : {
-                  ONE: THREE.TOUCH.ROTATE,
-                  TWO: THREE.TOUCH.DOLLY_PAN
+                touches={
+                  isPlanarOrthographicView ? {
+                    ONE: THREE.TOUCH.PAN,
+                    TWO: THREE.TOUCH.DOLLY_PAN
+                  } : {
+                    ONE: THREE.TOUCH.ROTATE,
+                    TWO: THREE.TOUCH.DOLLY_PAN
+                  }
                 }
-              }
-              makeDefault 
-            />
-            <VehiclePhysicsSceneController
-              touchInputRef={vehicleTouchInputRef}
-              resetTriggerRef={vehicleResetTriggerRef}
-              toggleHeadlightsRef={vehicleToggleHeadlightsRef}
-            />
-            <BloomEffect />
-            <PerformanceTracker />
-          </Canvas>
+                makeDefault 
+              />
+              <VehiclePhysicsSceneController
+                touchInputRef={vehicleTouchInputRef}
+                resetTriggerRef={vehicleResetTriggerRef}
+                toggleHeadlightsRef={vehicleToggleHeadlightsRef}
+              />
+              <BloomEffect />
+              <PerformanceTracker />
+            </Canvas>
+          )}
         </ErrorBoundary>
       </div>
 
@@ -7577,6 +8884,9 @@ export function Viewport() {
 
       {/* AR Marker Conflict Alert Banner */}
       <MarkerConflictBanner />
+
+      {/* Discreet Selected Face Overlay Action Chip (Mask / Beauty / Paint) */}
+      <SelectedFaceOverlayHUD />
 
       {/* Dedicated Orthographic Camera Views & Surface Snapping Quick Bar (Top Left) */}
       {!isPreviewMode && (
@@ -7718,6 +9028,51 @@ export function Viewport() {
             >
               <Magnet size={11} className={surfaceSnapEnabled ? "text-indigo-300" : "text-gray-400"} />
               <span>Snap</span>
+            </button>
+          </div>
+
+          {/* Navigation Mode Switcher: Trackpad | Mouse | Fly */}
+          <div className="flex items-center gap-0.5 p-1 bg-[#121217]/95 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl shadow-black/70">
+            <span className="text-[9.5px] font-mono font-bold text-gray-400 uppercase px-1.5 hidden lg:inline">
+              Nav:
+            </span>
+            {([
+              { id: 'trackpad', label: 'Trackpad', tip: 'Two-finger scroll to Pan, Pinch / +/- to Zoom, Space+Drag to Pan, Alt+Drag or Left-Drag to Orbit, Right-Drag+WASD to Fly' },
+              { id: 'mouse', label: 'Mouse', tip: 'Scroll wheel to Zoom, Right-Drag / Middle-Drag / Space+Drag to Pan, Left-Drag to Orbit' },
+              { id: 'fly', label: 'Fly', tip: 'WASD + Q/E camera flight (Shift for boost), Two-finger Pan, Pinch Zoom' },
+            ] as const).map((item) => {
+              const active = viewportNavMode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setViewportNavMode(item.id);
+                    addToast(
+                      item.id === 'trackpad'
+                        ? 'Trackpad Nav: 2-finger Pan, Pinch Zoom, Space+Drag Pan'
+                        : item.id === 'mouse'
+                        ? 'Mouse Nav: Wheel Zoom, Right/Space+Drag Pan'
+                        : 'Fly Nav: WASD + Q/E to fly camera (Shift to boost)'
+                    );
+                  }}
+                  title={item.tip}
+                  className={cn(
+                    "px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer select-none whitespace-nowrap shrink-0",
+                    active
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30 border border-blue-400/50"
+                      : "text-gray-300 hover:text-white hover:bg-white/10 border border-transparent"
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => useEditorStore.getState().setIsShortcutsModalOpen(true)}
+              title="Open Navigation & Keyboard Shortcuts (?)"
+              className="px-1.5 py-1 rounded-lg text-[10px] font-semibold text-gray-300 hover:text-white hover:bg-white/10 cursor-pointer select-none flex items-center"
+            >
+              <HelpCircle size={12} />
             </button>
           </div>
         </div>
@@ -8023,8 +9378,19 @@ export function Viewport() {
         </div>
       )}
 
-      {/* Surface & World Experience Floating Controls (Editor HUD) */}
+      {/* Visual Trackpad & Touch Gesture Hint Overlay (Bottom-Right Corner) */}
+      {!isPreviewMode && (
+        <ViewportGestureHint
+          navMode={viewportNavMode}
+          isOrthographic={isPlanarOrthographicView}
+        />
+      )}
+
+      {/* Surface Experience Floating Controls (Editor HUD) */}
       {!isPreviewMode && <SurfaceExperienceHUD />}
+
+      {/* World 360-degree Spatial Experience Floating Controls (Editor HUD) */}
+      {!isPreviewMode && <WorldExperienceHUD />}
 
       {/* Face Experience Floating Controls (Editor HUD) */}
       {!isPreviewMode && <FaceExperienceHUD />}

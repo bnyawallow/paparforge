@@ -19,7 +19,12 @@ export interface VerifiedGlbAsset extends Real3DAsset {
   /** Default uniform scale tuned for Z-up AR scenes */
   defaultScale: number;
   /** Optional Face AR landmark hint for eyewear/head accessories */
-  faceAnchor?: 'nose' | 'head' | 'forehead';
+  faceAnchor?: 'nose' | 'head' | 'forehead' | 'leftEar' | 'rightEar';
+  /** Optional proportional scale factor relative to the 0.17m studio head */
+  faceWidthRatio?: number;
+  /** Optional calibrated spawn transform relative to face target origin */
+  defaultPosition?: [number, number, number];
+  defaultRotation?: [number, number, number];
 }
 
 function makeVerifiedAsset(cfg: {
@@ -33,7 +38,10 @@ function makeVerifiedAsset(cfg: {
   description: string;
   tags: string[];
   defaultScale?: number;
-  faceAnchor?: 'nose' | 'head' | 'forehead';
+  faceAnchor?: 'nose' | 'head' | 'forehead' | 'leftEar' | 'rightEar';
+  faceWidthRatio?: number;
+  defaultPosition?: [number, number, number];
+  defaultRotation?: [number, number, number];
   icon?: string;
 }): VerifiedGlbAsset {
   const kb = cfg.fileSizeBytes / 1024;
@@ -52,19 +60,22 @@ function makeVerifiedAsset(cfg: {
     verifiedMobileReady: true,
     defaultScale: scale,
     faceAnchor: cfg.faceAnchor,
+    faceWidthRatio: cfg.faceWidthRatio,
+    defaultPosition: cfg.defaultPosition,
+    defaultRotation: cfg.defaultRotation,
     description: cfg.description,
     tags: cfg.tags,
     icon: cfg.icon || '📦',
     badge: sizeLabel,
-    previewColor: '#6366f1',
-    categoryProportionFactor: 1.0,
-    maxPlacementPercent: 40,
+    previewColor: '#1D4ED8',
+    categoryProportionFactor: cfg.faceWidthRatio ?? 1.0,
+    maxPlacementPercent: cfg.faceAnchor ? 140 : 40,
     createObject: (id: string): SceneObject => ({
       id,
       name: cfg.name,
       type: 'model',
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
+      position: cfg.defaultPosition ? [...cfg.defaultPosition] : [0, 0, 0],
+      rotation: cfg.defaultRotation ? [...cfg.defaultRotation] : [0, 0, 0],
       scale: [1, 1, 1],
       visible: true,
       children: [],
@@ -73,7 +84,14 @@ function makeVerifiedAsset(cfg: {
         url: cfg.modelUrl,
         thumbnailUrl: cfg.thumbnailUrl || '',
         fileSizeBytes: cfg.fileSizeBytes,
-        ...(cfg.faceAnchor ? { faceAnchor: cfg.faceAnchor, isFaceWearable: true } : {}),
+        ...(cfg.faceAnchor
+          ? {
+              faceAnchor: cfg.faceAnchor,
+              isFaceWearable: true,
+              scaledProportionally: true,
+              ...(cfg.faceWidthRatio ? { faceWidthRatio: cfg.faceWidthRatio } : {}),
+            }
+          : {}),
       },
     }),
   };
@@ -89,17 +107,99 @@ export const VERIFIED_GLB_ASSETS: VerifiedGlbAsset[] = [
   // --- FACE AR ---
   makeVerifiedAsset({
     id: 'khronos-sunglasses',
-    name: 'Sunglasses',
+    name: 'Khronos Aviator Shades',
     category: 'Face Tracking & Masks',
     modelUrl: '/models/verified/sunglasses.glb',
     thumbnailUrl: '/models/thumbnails/sunglasses.jpg',
-    fileSizeBytes: 371200,
+    fileSizeBytes: 371188,
     sourceLabel: 'Khronos glTF Assets',
     description: 'Compact mobile-ready 3D sunglasses with tinted lenses and metallic frame.',
     tags: ['glasses', 'sunglasses', 'eyewear', 'face', 'khronos'],
-    defaultScale: 0.14,
     faceAnchor: 'nose',
+    faceWidthRatio: 0.94,
+    defaultPosition: [0, -0.016, -0.032],
+    defaultRotation: [0, 0, 0],
     icon: '🕶️',
+  }),
+  makeVerifiedAsset({
+    id: 'mindar-glasses',
+    name: 'Classic Optical Frames',
+    category: 'Face Tracking & Masks',
+    modelUrl: '/models/facewear/glasses.glb',
+    thumbnailUrl: '/models/thumbnails/facewear/glasses.png',
+    fileSizeBytes: 31980,
+    sourceLabel: 'MindAR',
+    description: 'Lightweight optical glasses GLB (31 KB) calibrated for nose bridge #168.',
+    tags: ['glasses', 'optical', 'eyewear', 'face', 'mindar'],
+    faceAnchor: 'nose',
+    faceWidthRatio: 0.94,
+    defaultPosition: [0, -0.011, -0.011],
+    defaultRotation: [0, 0, 0],
+    icon: '👓',
+  }),
+  makeVerifiedAsset({
+    id: 'mindar-glasses2',
+    name: 'Designer Accent Shades',
+    category: 'Face Tracking & Masks',
+    modelUrl: '/models/facewear/glasses2.glb',
+    thumbnailUrl: '/models/thumbnails/facewear/glasses2.png',
+    fileSizeBytes: 2962008,
+    sourceLabel: 'MindAR',
+    description: 'Multi-part sculpted fashion sunglasses with metallic trim.',
+    tags: ['glasses', 'sunglasses', 'designer', 'eyewear', 'mindar'],
+    faceAnchor: 'nose',
+    faceWidthRatio: 0.98,
+    defaultPosition: [0, -0.012, -0.014],
+    defaultRotation: [0, 0, -90],
+    icon: '🕶️',
+  }),
+  makeVerifiedAsset({
+    id: 'mindar-hat',
+    name: 'Wide-Brim Studio Hat',
+    category: 'Face Tracking & Masks',
+    modelUrl: '/models/facewear/hat.glb',
+    thumbnailUrl: '/models/thumbnails/facewear/hat.png',
+    fileSizeBytes: 413028,
+    sourceLabel: 'MindAR',
+    description: 'Stylized wide-brim hat GLB snapped to forehead/crown #10.',
+    tags: ['hat', 'headwear', 'crown', 'face', 'mindar'],
+    faceAnchor: 'forehead',
+    faceWidthRatio: 1.38,
+    defaultPosition: [0, 0.008, 0.078],
+    defaultRotation: [0, 0, 0],
+    icon: '🎩',
+  }),
+  makeVerifiedAsset({
+    id: 'mindar-hat2',
+    name: 'Structured Street Cap',
+    category: 'Face Tracking & Masks',
+    modelUrl: '/models/facewear/hat2.glb',
+    thumbnailUrl: '/models/thumbnails/facewear/hat2.png',
+    fileSizeBytes: 309568,
+    sourceLabel: 'MindAR',
+    description: 'Textured peaked cap GLB snapped to forehead/crown #10.',
+    tags: ['cap', 'hat', 'headwear', 'face', 'mindar'],
+    faceAnchor: 'forehead',
+    faceWidthRatio: 1.32,
+    defaultPosition: [0, 0.01, 0.068],
+    defaultRotation: [0, 0, 0],
+    icon: '🧢',
+  }),
+  makeVerifiedAsset({
+    id: 'mindar-earring',
+    name: 'Pearl Drop Earring',
+    category: 'Face Tracking & Masks',
+    modelUrl: '/models/facewear/earring.glb',
+    thumbnailUrl: '/models/thumbnails/facewear/earring.png',
+    fileSizeBytes: 1673072,
+    sourceLabel: 'MindAR',
+    description: 'Textured pearl drop earring GLB calibrated for ear anchor #234/#454.',
+    tags: ['earring', 'pearl', 'jewelry', 'face', 'mindar'],
+    faceAnchor: 'leftEar',
+    faceWidthRatio: 0.24,
+    defaultPosition: [-0.088, 0.02, -0.052],
+    defaultRotation: [0, 0, 0],
+    icon: '💎',
   }),
 
   // --- VEHICLES ---

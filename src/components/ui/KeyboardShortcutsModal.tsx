@@ -35,11 +35,18 @@ export const SHORTCUTS_DATA: ShortcutItem[] = [
   { keys: ['Esc'], description: 'Deselect current object / Close active panels', category: 'group' },
 
   // Camera & Viewport
-  { keys: ['F'], description: 'Focus selected object (or Recenter Scene if none selected)', category: 'camera', icon: Camera },
-  { keys: ['Home'], description: 'Reset Camera Orbit and viewing distance to default', category: 'camera', icon: Camera },
-  { keys: ['Right Drag'], description: 'Orbit / Rotate 3D Viewport camera', category: 'camera', icon: Camera },
-  { keys: ['Middle Drag', 'Space + Drag'], description: 'Pan 3D Viewport camera', category: 'camera', icon: Camera },
-  { keys: ['Scroll Wheel'], description: 'Zoom In / Out in 3D Viewport', category: 'camera', icon: Camera },
+  { keys: ['2-Finger Scroll'], description: 'Pan 3D Viewport (Trackpad mode)', category: 'camera', icon: Camera },
+  { keys: ['Trackpad Pinch'], description: 'Zoom In / Out smoothly (Trackpad & Touch)', category: 'camera', icon: Camera },
+  { keys: ['Space', 'Drag'], description: 'One-finger Pan anywhere in Viewport (Laptop friendly)', category: 'camera', icon: Camera },
+  { keys: ['Alt', 'Drag'], description: 'Orbit / Rotate camera anywhere over canvas', category: 'camera', icon: Camera },
+  { keys: ['Right Drag'], description: 'Pan / Orbit Viewport (Right-Drag + WASD to Fly)', category: 'camera', icon: Camera },
+  { keys: ['W A S D', 'Q E'], description: '3D Fly Navigation (in Fly mode or holding Right-Click / Alt)', category: 'camera', icon: Camera },
+  { keys: ['Arrow Keys'], description: 'Pan / Nudge camera across scene (Shift for faster)', category: 'camera', icon: Camera },
+  { keys: ['+', '-'], description: 'Zoom In / Out step', category: 'camera', icon: Camera },
+  { keys: ['1 / 2 / 3 / 4'], description: 'Switch to Front / Side / Top / 3D Orbit View', category: 'camera', icon: Camera },
+  { keys: ['P'], description: 'Toggle Perspective / Orthographic Projection', category: 'camera', icon: Camera },
+  { keys: ['F', 'Double Click'], description: 'Focus selected object (or Recenter Scene)', category: 'camera', icon: Camera },
+  { keys: ['M', 'Home'], description: 'Reset Camera Orbit and viewing distance to default', category: 'camera', icon: Camera },
 
   // History & Clipboard
   { keys: ['Ctrl / ⌘', 'Z'], description: 'Undo last action', category: 'history', icon: Undo2 },

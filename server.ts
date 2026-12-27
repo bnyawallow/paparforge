@@ -15,6 +15,26 @@ async function startServer() {
 
   registerApiRoutes(app, paparDir);
 
+  // Serve MediaPipe FaceLandmarker bundle, WASM, and model with proper MIME types and browser caching
+  const mediapipeDir = path.join(publicDir, "mediapipe");
+  app.use(
+    "/mediapipe",
+    express.static(mediapipeDir, {
+      maxAge: "7d",
+      immutable: true,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".wasm")) {
+          res.setHeader("Content-Type", "application/wasm");
+        } else if (filePath.endsWith(".mjs")) {
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        } else if (filePath.endsWith(".task")) {
+          res.setHeader("Content-Type", "application/octet-stream");
+        }
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+      },
+    })
+  );
+
   // Vite middleware for development
   if (!isProd) {
     const vite = await createViteServer({

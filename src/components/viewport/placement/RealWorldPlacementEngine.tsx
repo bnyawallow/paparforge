@@ -230,12 +230,43 @@ export function WorldTargetStage({
   renderChildren: React.ReactNode;
 }) {
   const settings = useEditorStore((state) => state.settings);
+  const objects = useEditorStore((state) => state.objects);
+  const editorTheme = useEditorStore((state) => state.editorTheme);
   const isPreviewMode = useEditorStore((state) => state.isPreviewMode);
   const selectObject = useEditorStore((state) => state.selectObject);
 
-  const gridSize = obj.properties?.surfaceGridSize || settings.surfaceGridSize || 3;
-  const showGrid = obj.properties?.showGrid ?? settings.surfaceShowGrid ?? true;
-  const shadowOpacity = settings.shadowIntensity ?? 0.45;
+  const isLight = editorTheme === 'light';
+  const roomRadius = settings.worldRoomRadius || Math.max(3, obj.properties?.surfaceGridSize || settings.surfaceGridSize || 4.5);
+  const showGrid = obj.properties?.showGrid ?? settings.worldShowGrid ?? settings.surfaceShowGrid ?? true;
+  const showBeacons = settings.worldShowBeacons ?? true;
+  const showHorizonBand = settings.worldShowHorizonBand ?? true;
+  const showHeightPoles = settings.worldShowHeightPoles ?? true;
+  const compassOffsetRad = THREE.MathUtils.degToRad(settings.worldCompassOffsetDeg || 0);
+  const shadowOpacity = settings.shadowIntensity ?? 0.42;
+
+  const accentHex = isLight ? '#0e7490' : '#06b6d4';
+  const accentBright = isLight ? '#0891b2' : '#22d3ee';
+  const floorColor = isLight ? '#e8f0f6' : '#0c1320';
+  const poleColor = isLight ? '#64748b' : '#334155';
+  const ringOpacity = isLight ? 0.34 : 0.28;
+
+  const ringRadii = [1.0, 2.0, roomRadius * 0.72, roomRadius].filter(
+    (v, idx, arr) => v <= roomRadius + 0.05 && arr.findIndex((x) => Math.abs(x - v) < 0.35) === idx
+  );
+
+  // Build distance beacon indicators for placed child objects in the 360-degree room
+  const childBeacons = obj.children
+    .map((id) => objects[id])
+    .filter((c): c is SceneObject => Boolean(c && c.visible !== false));
+
+  const cardinals: Array<{ label: string; angle: number; isNorth?: boolean }> = [
+    { label: 'N', angle: Math.PI / 2, isNorth: true },
+    { label: 'E', angle: 0 },
+    { label: 'S', angle: -Math.PI / 2 },
+    { label: 'W', angle: Math.PI },
+  ];
+
+  const defaultBeaconAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
 
   return (
     <group
@@ -253,38 +284,196 @@ export function WorldTargetStage({
         }
       }}
     >
-      {/* Studio matte floor receiver for soft grounded shadows */}
-      <mesh position={[0, 0, -0.006]} receiveShadow>
-        <circleGeometry args={[Math.max(3, gridSize * 1.45), 64]} />
-        <meshStandardMaterial color="#101218" roughness={0.92} metalness={0.08} transparent opacity={0.78} />
+      {/* Wide 360-degree circular horizon floor */}
+      <mesh position={[0, 0, -0.008]} receiveShadow>
+        <circleGeometry args={[roomRadius * 1.45, 72]} />
+        <meshStandardMaterial
+          color={floorColor}
+          roughness={0.94}
+          metalness={0.04}
+          transparent
+          opacity={isLight ? 0.65 : 0.72}
+        />
       </mesh>
       <mesh position={[0, 0, -0.002]} receiveShadow>
-        <planeGeometry args={[gridSize * 4, gridSize * 4]} />
+        <circleGeometry args={[roomRadius * 1.35, 64]} />
         <shadowMaterial opacity={shadowOpacity} />
       </mesh>
 
-      {showGrid && !isPreviewMode && (
-        <group position={[0, 0, 0]}>
-          <gridHelper
-            args={[gridSize * 1.5, Math.round(gridSize * 3), '#0891b2', '#1e293b']}
-            rotation={[Math.PI / 2, 0, 0]}
-          />
-          {/* Architectural radial distance rings */}
-          {[0.5, 1.0, 1.5].map((r) => (
-            <mesh key={r} position={[0, 0, 0.002]}>
-              <ringGeometry args={[r - 0.008, r + 0.008, 64]} />
-              <meshBasicMaterial color="#06b6d4" transparent opacity={r === 1.0 ? 0.35 : 0.18} side={THREE.DoubleSide} />
+      {!isPreviewMode && (
+        <group rotation={[0, 0, compassOffsetRad]}>
+          {/* Open radial horizon distance rings */}
+          {showGrid &&
+            ringRadii.map((r, i) => (
+              <mesh key={`${r}-${i}`} position={[0, 0, 0.002]}>
+                <ringGeometry args={[r - 0.012, r + 0.012, 72]} />
+                <meshBasicMaterial
+                  color={r === roomRadius ? accentBright : accentHex}
+                  transparent
+                  opacity={r === roomRadius ? ringOpacity + 0.16 : ringOpacity}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            ))}
+
+          {/* Cardinal cross-hair axes */}
+          {showGrid && (
+            <>
+              <mesh position={[0, 0, 0.001]} rotation={[0, 0, 0]}>
+                <planeGeometry args={[roomRadius * 2, 0.014]} />
+                <meshBasicMaterial color={accentHex} transparent opacity={0.22} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh position={[0, 0, 0.001]} rotation={[0, 0, Math.PI / 2]}>
+                <planeGeometry args={[roomRadius * 2, 0.014]} />
+                <meshBasicMaterial color={accentHex} transparent opacity={0.22} side={THREE.DoubleSide} />
+              </mesh>
+            </>
+          )}
+
+          {/* Origin 6DOF Anchor Compass Star */}
+          <group position={[0, 0, 0.004]}>
+            <mesh>
+              <circleGeometry args={[0.075, 24]} />
+              <meshBasicMaterial color={accentBright} transparent opacity={0.92} />
             </mesh>
-          ))}
-          {/* Origin anchor dot + North forward arrow (+Y) */}
-          <mesh position={[0, 0, 0.003]}>
-            <circleGeometry args={[0.04, 24]} />
-            <meshBasicMaterial color="#22d3ee" transparent opacity={0.85} />
-          </mesh>
-          <mesh position={[0, 0.56, 0.004]} rotation={[0, 0, 0]}>
-            <coneGeometry args={[0.045, 0.1, 3]} />
-            <meshBasicMaterial color="#22d3ee" transparent opacity={0.7} />
-          </mesh>
+            <mesh>
+              <ringGeometry args={[0.14, 0.165, 32]} />
+              <meshBasicMaterial color={accentHex} transparent opacity={0.55} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, 0.42, 0.002]}>
+              <coneGeometry args={[0.055, 0.14, 3]} />
+              <meshBasicMaterial color={accentBright} transparent opacity={0.85} />
+            </mesh>
+          </group>
+
+          {/* N / E / S / W Cardinal Compass Ring Markers */}
+          {showGrid &&
+            cardinals.map(({ label, angle, isNorth }) => {
+              const dist = roomRadius + 0.28;
+              const x = Math.cos(angle) * dist;
+              const y = Math.sin(angle) * dist;
+              return (
+                <group key={label} position={[x, y, 0.02]}>
+                  <mesh position={[0, 0, -0.01]}>
+                    <circleGeometry args={[isNorth ? 0.09 : 0.05, 16]} />
+                    <meshBasicMaterial color={isNorth ? accentBright : accentHex} transparent opacity={isNorth ? 0.75 : 0.35} />
+                  </mesh>
+                  <Html center style={{ pointerEvents: 'none' }}>
+                    <div
+                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold tracking-wider border select-none ${
+                        isNorth
+                          ? (isLight
+                              ? 'bg-[#0891B2] border-[#0E7490] text-white'
+                              : 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200')
+                          : (isLight
+                              ? 'bg-white/95 border-[#A5F3FC] text-[#0E7490]'
+                              : 'bg-[#0B0F17]/90 border-cyan-500/30 text-cyan-300')
+                      }`}
+                    >
+                      {label}
+                    </div>
+                  </Html>
+                </group>
+              );
+            })}
+
+          {/* 1.6m Eye-Level Spatial Horizon Reference Band */}
+          {showHorizonBand && (
+            <group position={[0, 0, 1.6]}>
+              <mesh>
+                <torusGeometry args={[roomRadius, 0.012, 8, 96]} />
+                <meshBasicMaterial color={accentBright} transparent opacity={isLight ? 0.38 : 0.32} />
+              </mesh>
+              <Html position={[0, roomRadius, 0.14]} center style={{ pointerEvents: 'none' }}>
+                <div
+                  className={`px-1.5 py-0.5 rounded font-mono text-[9px] tabular-nums border whitespace-nowrap ${
+                    isLight
+                      ? 'bg-white/92 border-[#A5F3FC] text-[#0E7490]'
+                      : 'bg-[#0B0F17]/88 border-cyan-500/35 text-cyan-300'
+                  }`}
+                >
+                  Eye Level · 1.6 m
+                </div>
+              </Html>
+            </group>
+          )}
+
+          {/* Diagonal Vertical Height Poles (2.4m room clearance reference) */}
+          {showHeightPoles &&
+            defaultBeaconAngles.map((ang, idx) => {
+              const px = Math.cos(ang) * roomRadius;
+              const py = Math.sin(ang) * roomRadius;
+              return (
+                <group key={idx} position={[px, py, 0]}>
+                  <mesh position={[0, 0, 1.2]} rotation={[Math.PI / 2, 0, 0]}>
+                    <cylinderGeometry args={[0.014, 0.014, 2.4, 8]} />
+                    <meshBasicMaterial color={poleColor} transparent opacity={isLight ? 0.38 : 0.42} />
+                  </mesh>
+                  {/* 1.6m tick ring */}
+                  <mesh position={[0, 0, 1.6]}>
+                    <ringGeometry args={[0.04, 0.075, 16]} />
+                    <meshBasicMaterial color={accentBright} transparent opacity={0.6} side={THREE.DoubleSide} />
+                  </mesh>
+                  {/* Base anchor ring */}
+                  <mesh position={[0, 0, 0.008]}>
+                    <ringGeometry args={[0.06, 0.095, 20]} />
+                    <meshBasicMaterial color={accentHex} transparent opacity={0.5} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              );
+            })}
+
+          {/* Spatial Anchor Beacons — live distance markers for placed objects or room perimeter */}
+          {showBeacons && (
+            <group>
+              {childBeacons.length > 0
+                ? childBeacons.map((child) => {
+                    const cx = child.position[0];
+                    const cy = child.position[1];
+                    const dist = Math.hypot(cx, cy);
+                    if (dist < 0.05 && Math.abs(child.position[2]) < 0.05) return null;
+                    return (
+                      <group key={child.id} position={[cx, cy, 0]}>
+                        <mesh position={[0, 0, 0.01]}>
+                          <ringGeometry args={[0.14, 0.175, 28]} />
+                          <meshBasicMaterial color={accentBright} transparent opacity={0.65} side={THREE.DoubleSide} />
+                        </mesh>
+                        <mesh position={[0, 0, Math.max(0.08, child.position[2] / 2)]} rotation={[Math.PI / 2, 0, 0]}>
+                          <cylinderGeometry args={[0.006, 0.006, Math.max(0.16, Math.abs(child.position[2])), 6]} />
+                          <meshBasicMaterial color={accentBright} transparent opacity={0.45} />
+                        </mesh>
+                        <Html position={[0, -0.22, 0.05]} center style={{ pointerEvents: 'none' }}>
+                          <div
+                            className={`px-1.5 py-0.5 rounded font-mono text-[8.5px] tabular-nums border whitespace-nowrap ${
+                              isLight
+                                ? 'bg-white/94 border-[#A5F3FC] text-[#0E7490]'
+                                : 'bg-[#0B0F17]/90 border-cyan-500/35 text-cyan-200'
+                            }`}
+                          >
+                            {dist.toFixed(1)}m
+                          </div>
+                        </Html>
+                      </group>
+                    );
+                  })
+                : defaultBeaconAngles.map((ang, idx) => {
+                    const bx = Math.cos(ang) * Math.min(2.0, roomRadius * 0.6);
+                    const by = Math.sin(ang) * Math.min(2.0, roomRadius * 0.6);
+                    return (
+                      <group key={idx} position={[bx, by, 0.008]}>
+                        <mesh>
+                          <ringGeometry args={[0.11, 0.14, 24]} />
+                          <meshBasicMaterial color={accentHex} transparent opacity={0.35} side={THREE.DoubleSide} />
+                        </mesh>
+                        <mesh position={[0, 0, 0.18]}>
+                          <octahedronGeometry args={[0.045, 0]} />
+                          <meshBasicMaterial color={accentBright} wireframe transparent opacity={0.55} />
+                        </mesh>
+                      </group>
+                    );
+                  })}
+            </group>
+          )}
         </group>
       )}
 

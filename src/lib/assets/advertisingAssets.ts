@@ -149,7 +149,7 @@ export const ADVERTISING_RETAIL_ASSETS: Real3DAsset[] = [
     'LUXURY GIFT BOX',
     'bg-amber-500/20 text-amber-300 border-amber-500/30',
     '🎁',
-    `${BASE_KHRONOS_URL}/BoxTextured/screenshot/screenshot.png`,
+    `${BASE_KHRONOS_URL}/BoomBox/screenshot/screenshot.jpg`,
     `${BASE_KHRONOS_URL}/BoomBox/glTF-Binary/BoomBox.glb`,
     '#b45309',
     0.38,

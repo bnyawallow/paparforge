@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useId } from 'react';
+import { useTheme } from '../../lib/theme';
 
 interface PapARForgeLogoProps {
   variant?: 'full' | 'icon' | 'compact';
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
   showBadge?: boolean;
+  /** Force a specific wordmark contrast tone (e.g. 'dark' over photography) */
+  tone?: 'auto' | 'dark' | 'light';
 }
 
 export const PapARForgeLogo: React.FC<PapARForgeLogoProps> = ({
@@ -12,19 +15,30 @@ export const PapARForgeLogo: React.FC<PapARForgeLogoProps> = ({
   size = 'md',
   className = '',
   showBadge = false,
+  tone = 'auto',
 }) => {
+  const { isLight: themeIsLight } = useTheme();
+  const isLightSurface = tone === 'auto' ? themeIsLight : tone === 'light';
+  const uid = useId().replace(/:/g, '');
+
   const sizeMap = {
-    xs: { icon: 20, font: 'text-xs', gap: 'gap-1.5' },
-    sm: { icon: 26, font: 'text-sm', gap: 'gap-2' },
-    md: { icon: 32, font: 'text-base', gap: 'gap-2.5' },
-    lg: { icon: 40, font: 'text-xl', gap: 'gap-3' },
-    xl: { icon: 52, font: 'text-2xl', gap: 'gap-3.5' },
+    xs: { icon: 22, font: 'text-xs', badge: 'text-[8px]', gap: 'gap-1.5' },
+    sm: { icon: 28, font: 'text-[15px]', badge: 'text-[9px]', gap: 'gap-2' },
+    md: { icon: 34, font: 'text-[17px]', badge: 'text-[9.5px]', gap: 'gap-2.5' },
+    lg: { icon: 42, font: 'text-[22px]', badge: 'text-[10px]', gap: 'gap-3' },
+    xl: { icon: 54, font: 'text-[28px]', badge: 'text-[11px]', gap: 'gap-3.5' },
   };
 
-  const { icon: iconDim, font: fontSize, gap: gapSize } = sizeMap[size] || sizeMap.md;
+  const { icon: iconDim, font: fontSize, badge: badgeSize, gap: gapSize } = sizeMap[size] || sizeMap.md;
+
+  const baseId = `${uid}-base`;
+  const cubeTopId = `${uid}-top`;
+  const cubeLeftId = `${uid}-left`;
+  const cubeRightId = `${uid}-right`;
+  const planeId = `${uid}-plane`;
 
   const IconSVG = (
-    <div 
+    <div
       className="relative shrink-0 flex items-center justify-center select-none"
       style={{ width: iconDim, height: iconDim }}
     >
@@ -32,115 +46,105 @@ export const PapARForgeLogo: React.FC<PapARForgeLogoProps> = ({
         viewBox="0 0 48 48"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full drop-shadow-md"
+        className="w-full h-full"
+        aria-hidden="true"
       >
         <defs>
-          {/* Paper Sheet Gradient */}
-          <linearGradient id="papar-paper-grad" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#1e293b" />
-            <stop offset="100%" stopColor="#0f172a" />
+          {/* Rounded Cobalt-Slate Tile Backing */}
+          <linearGradient id={baseId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={isLightSurface ? '#1E3A8A' : '#172554'} />
+            <stop offset="100%" stopColor={isLightSurface ? '#0F172A' : '#090D16'} />
           </linearGradient>
 
-          {/* Paper Fold Corner Gradient */}
-          <linearGradient id="papar-fold-grad" x1="30" y1="4" x2="44" y2="18" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#0284c7" />
+          {/* Folded Paper Plane Surface (Print-to-Digital Anchor) */}
+          <linearGradient id={planeId} x1="9" y1="28" x2="39" y2="39" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#F8FAFC" />
+            <stop offset="100%" stopColor="#CBD5E1" />
           </linearGradient>
 
-          {/* 3D Forge Prism Gradient - Top Face */}
-          <linearGradient id="papar-prism-top" x1="16" y1="12" x2="32" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#06b6d4" />
+          {/* Rising Spatial Cube — Top Facet */}
+          <linearGradient id={cubeTopId} x1="15" y1="10" x2="33" y2="21" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#67E8F9" />
+            <stop offset="100%" stopColor="#38BDF8" />
           </linearGradient>
 
-          {/* 3D Forge Prism Gradient - Left Face */}
-          <linearGradient id="papar-prism-left" x1="16" y1="20" x2="24" y2="34" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#2563eb" />
-            <stop offset="100%" stopColor="#1d4ed8" />
+          {/* Rising Spatial Cube — Left Facet */}
+          <linearGradient id={cubeLeftId} x1="15" y1="18" x2="24" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#3B82F6" />
+            <stop offset="100%" stopColor="#1D4ED8" />
           </linearGradient>
 
-          {/* 3D Forge Prism Gradient - Right Face */}
-          <linearGradient id="papar-prism-right" x1="24" y1="20" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#6366f1" />
-            <stop offset="100%" stopColor="#4338ca" />
+          {/* Rising Spatial Cube — Right Facet */}
+          <linearGradient id={cubeRightId} x1="24" y1="18" x2="33" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#2563EB" />
+            <stop offset="100%" stopColor="#312E81" />
           </linearGradient>
-
-          {/* Glowing Forge Spark */}
-          <radialGradient id="papar-spark" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#fbbf24" />
-            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
-          </radialGradient>
         </defs>
 
-        {/* 1. Base Paper Print Sheet with Folded Top-Right Corner */}
-        <path
-          d="M 8 6 
-             L 32 6 
-             L 42 16 
-             L 42 42 
-             L 8 42 
-             Z"
-          fill="url(#papar-paper-grad)"
-          stroke="#38bdf8"
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-
-        {/* Print Target Corner Reticles */}
-        <path d="M 12 10 L 16 10 M 12 10 L 12 14" stroke="#06b6d4" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
-        <path d="M 38 38 L 34 38 M 38 38 L 38 34" stroke="#06b6d4" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
-        <path d="M 12 38 L 16 38 M 12 38 L 12 34" stroke="#06b6d4" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
-
-        {/* Grid lines on paper surface */}
-        <line x1="8" y1="24" x2="42" y2="24" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
-        <line x1="25" y1="6" x2="25" y2="42" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
-
-        {/* Paper Fold Flap */}
-        <path
-          d="M 32 6 L 32 16 L 42 16 Z"
-          fill="url(#papar-fold-grad)"
-          stroke="#38bdf8"
+        {/* Crisp Squircle Studio Mark Container */}
+        <rect
+          x="2"
+          y="2"
+          width="44"
+          height="44"
+          rx="11"
+          fill={`url(#${baseId})`}
+          stroke={isLightSurface ? '#1D4ED8' : '#3B82F6'}
+          strokeOpacity={isLightSurface ? '0.35' : '0.45'}
           strokeWidth="1.25"
-          strokeLinejoin="round"
         />
 
-        {/* 2. Rising Isometric 3D AR Spatial Forge Cube/Prism */}
-        {/* Top Face */}
+        {/* Subtle Optical Print Registration Corner Brackets */}
         <path
-          d="M 24 13 L 33 18 L 24 23 L 15 18 Z"
-          fill="url(#papar-prism-top)"
-          stroke="#7dd3fc"
-          strokeWidth="1.25"
-          strokeLinejoin="round"
+          d="M9 13.5V10.5C9 9.67 9.67 9 10.5 9H13.5"
+          stroke="#60A5FA"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeOpacity="0.65"
         />
-
-        {/* Left Face */}
         <path
-          d="M 15 18 L 24 23 L 24 33 L 15 28 Z"
-          fill="url(#papar-prism-left)"
-          stroke="#38bdf8"
-          strokeWidth="1.25"
-          strokeLinejoin="round"
+          d="M34.5 9H37.5C38.33 9 39 9.67 39 10.5V13.5"
+          stroke="#60A5FA"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeOpacity="0.65"
         />
 
-        {/* Right Face */}
+        {/* Angled Printed Paper Sheet Plane with crisp folded corner */}
         <path
-          d="M 24 23 L 33 18 L 33 28 L 24 33 Z"
-          fill="url(#papar-prism-right)"
-          stroke="#818cf8"
-          strokeWidth="1.25"
-          strokeLinejoin="round"
+          d="M12.5 29L24 23.2L35.5 29L30 37.5H12.5L9.5 32.5L12.5 29Z"
+          fill={`url(#${planeId})`}
+          fillOpacity="0.96"
+        />
+        {/* Turned-up paper corner fold (Paper-to-Digital Lift) */}
+        <path
+          d="M35.5 29L30 37.5L38 33.2L35.5 29Z"
+          fill="#60A5FA"
         />
 
-        {/* Spatial Z-Up Laser Axis Beam */}
-        <line x1="24" y1="13" x2="24" y2="6" stroke="#38bdf8" strokeWidth="1.75" strokeLinecap="round" strokeDasharray="1.5 1.5" />
-        
-        {/* Forge Energy Spark Beacon at Top Vertex */}
-        <circle cx="24" cy="6" r="2.5" fill="#38bdf8" />
-        <circle cx="24" cy="6" r="1.2" fill="#ffffff" />
+        {/* Rising Spatial 3D Forged AR Cube */}
+        <path
+          d="M24 9.5L33.5 15L24 20.5L14.5 15L24 9.5Z"
+          fill={`url(#${cubeTopId})`}
+        />
+        <path
+          d="M14.5 15L24 20.5V31.5L14.5 26V15Z"
+          fill={`url(#${cubeLeftId})`}
+        />
+        <path
+          d="M24 20.5L33.5 15V26L24 31.5V20.5Z"
+          fill={`url(#${cubeRightId})`}
+        />
 
-        {/* Forge Amber Spark */}
-        <circle cx="24" cy="23" r="1.75" fill="#f59e0b" />
+        {/* Clean Inner Facet Highlight Edge */}
+        <path
+          d="M24 20.5V31.5M24 20.5L14.5 15M24 20.5L33.5 15"
+          stroke="#E0F2FE"
+          strokeWidth="1.05"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity="0.8"
+        />
       </svg>
     </div>
   );
@@ -154,15 +158,27 @@ export const PapARForgeLogo: React.FC<PapARForgeLogoProps> = ({
       {IconSVG}
 
       <div className="flex flex-col justify-center leading-none">
-        <div className={`flex items-baseline font-bold tracking-tight ${fontSize}`}>
-          <span className="text-gray-100 font-semibold">pap</span>
-          <span className="text-cyan-400 font-black tracking-wider">AR</span>
-          <span className="text-white font-extrabold ml-1 bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
+        <div className={`flex items-baseline tracking-tight whitespace-nowrap ${fontSize}`}>
+          <span className={isLightSurface ? 'text-[#0F172A] font-semibold' : 'text-slate-100 font-semibold'}>
+            pap
+          </span>
+          <span className={isLightSurface ? 'text-[#0284C7] font-extrabold tracking-normal' : 'text-[#38BDF8] font-extrabold tracking-normal'}>
+            AR
+          </span>
+          <span
+            className={`ml-1 font-bold ${
+              isLightSurface ? 'text-[#1D4ED8]' : 'text-[#93C5FD]'
+            }`}
+          >
             Forge
           </span>
         </div>
         {showBadge && (
-          <span className="text-[9px] font-mono font-bold text-cyan-400/90 uppercase tracking-widest mt-0.5">
+          <span
+            className={`${badgeSize} font-medium mt-1 whitespace-nowrap ${
+              isLightSurface ? 'text-[#475569]' : 'text-slate-400'
+            }`}
+          >
             Spatial Print Studio
           </span>
         )}

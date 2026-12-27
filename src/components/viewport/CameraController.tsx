@@ -14,7 +14,7 @@ export function CameraController({
   orbitControlsRef: React.RefObject<any>; 
   onResetTo3D?: () => void; 
 }) {
-  const { camera, scene } = useThree();
+  const { camera, scene, gl } = useThree();
 
   const isAnimatingRef = useRef(false);
   const animStartTimeRef = useRef(0);
@@ -25,6 +25,59 @@ export function CameraController({
   const targetLookRef = useRef(new THREE.Vector3());
   const startUpRef = useRef(new THREE.Vector3(0, 0, 1));
   const targetUpRef = useRef(new THREE.Vector3(0, 0, 1));
+  const pressedKeysRef = useRef<Set<string>>(new Set());
+  const rightMouseHeldRef = useRef(false);
+  const altKeyHeldRef = useRef(false);
+  const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Helper to apply smooth zoom factor around current target
+  const applyZoomFactor = (factor: number) => {
+    const controls = orbitControlsRef.current;
+    if (!controls) return;
+    const target = controls.target || new THREE.Vector3(0, 0, 0);
+
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
+      const orthoCam = camera as THREE.OrthographicCamera;
+      orthoCam.zoom = Math.max(4, Math.min(2000, orthoCam.zoom / factor));
+      orthoCam.updateProjectionMatrix();
+    } else {
+      const offset = camera.position.clone().sub(target);
+      const currentDist = offset.length();
+      if (currentDist > 0.0001) {
+        const nextDist = Math.max(0.18, Math.min(200, currentDist * factor));
+        offset.setLength(nextDist);
+        camera.position.copy(target).add(offset);
+      }
+    }
+    controls.update();
+  };
+
+  // Helper to pan camera + target in camera screen-space
+  const applyScreenPan = (deltaX: number, deltaY: number) => {
+    const controls = orbitControlsRef.current;
+    if (!controls) return;
+    const target = controls.target || new THREE.Vector3(0, 0, 0);
+
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+
+    let panScale = 0.003;
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
+      const orthoCam = camera as THREE.OrthographicCamera;
+      panScale = 1 / Math.max(10, orthoCam.zoom);
+    } else {
+      const dist = Math.max(0.3, camera.position.distanceTo(target));
+      panScale = dist * 0.00145;
+    }
+
+    const move = new THREE.Vector3()
+      .addScaledVector(right, deltaX * panScale)
+      .addScaledVector(up, -deltaY * panScale);
+
+    camera.position.add(move);
+    target.add(move);
+    controls.update();
+  };
 
   // Function to initiate smooth camera transition
   const transitionTo = (
@@ -74,7 +127,7 @@ export function CameraController({
           );
         } else {
           onResetTo3D?.();
-          transitionTo(new THREE.Vector3(0, -0.58, 0.05), new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(0, 0, 1));
+          transitionTo(new THREE.Vector3(0, -0.48, 0.01), new THREE.Vector3(0, 0, -0.005), new THREE.Vector3(0, 0, 1));
         }
         return;
       }
@@ -106,7 +159,7 @@ export function CameraController({
       const distFromOrigin = camera.position.length();
       if (prevMode !== null || distFromOrigin > 1.35) {
         onResetTo3D?.();
-        transitionTo(new THREE.Vector3(0, -0.58, 0.05), new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(0, 0, 1));
+        transitionTo(new THREE.Vector3(0, -0.48, 0.01), new THREE.Vector3(0, 0, -0.005), new THREE.Vector3(0, 0, 1));
       }
     } else if (prevMode === 'face' || (prevMode !== null && camera.position.length() < 1.1)) {
       onResetTo3D?.();
@@ -117,6 +170,132 @@ export function CameraController({
       }
     }
   }, [trackingMode, camera, orbitControlsRef, onResetTo3D]);
+
+  // Trackpad two-finger pan & pinch-to-zoom capture router on WebGL canvas
+  useEffect(() => {
+    const domEl = gl?.domElement;
+    if (!domEl) return;
+
+    const scheduleSave = () => {
+      if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = setTimeout(() => {
+        const controls = orbitControlsRef.current;
+        if (!controls) return;
+        const pos = camera.position;
+        const target = controls.target || new THREE.Vector3(0, 0, 0);
+        const sceneId = useEditorStore.getState().activeSceneId;
+        if (sceneId && Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)) {
+          useEditorStore.getState().updateSceneCamera(
+            sceneId,
+            [Number(pos.x.toFixed(3)), Number(pos.y.toFixed(3)), Number(pos.z.toFixed(3))],
+            [Number(target.x.toFixed(3)), Number(target.y.toFixed(3)), Number(target.z.toFixed(3))]
+          );
+        }
+      }, 250);
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      const state = useEditorStore.getState();
+      if (state.cameraOrbitLocked || state.isDraggableDragging) return;
+      const navMode = state.viewportNavMode;
+
+      // Trackpad pinch gestures emit ctrlKey: true across browsers
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        isAnimatingRef.current = false;
+        const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
+        applyZoomFactor(Math.exp(clampedDelta * 0.008));
+        scheduleSave();
+        return;
+      }
+
+      if (navMode === 'trackpad' || navMode === 'fly') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        isAnimatingRef.current = false;
+        // Normalize line-mode wheel deltas
+        const mult = e.deltaMode === 1 ? 18 : 1;
+        applyScreenPan(e.deltaX * mult, e.deltaY * mult);
+        scheduleSave();
+      } else if (e.shiftKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        isAnimatingRef.current = false;
+        const mult = e.deltaMode === 1 ? 18 : 1;
+        applyScreenPan(e.deltaX * mult, e.deltaY * mult);
+        scheduleSave();
+      }
+    };
+
+    domEl.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      domEl.removeEventListener('wheel', handleWheel, { capture: true } as any);
+      if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
+    };
+  }, [gl, camera, orbitControlsRef]);
+
+  // Keyboard flight & pointer navigation hold state
+  useEffect(() => {
+    const isEditableFocused = () => {
+      const activeEl = document.activeElement;
+      if (!activeEl) return false;
+      const tag = activeEl.tagName.toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl.hasAttribute('contenteditable');
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableFocused()) {
+        pressedKeysRef.current.clear();
+        return;
+      }
+      if (e.altKey) altKeyHeldRef.current = true;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown'].includes(k)) {
+        pressedKeysRef.current.add(k);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!e.altKey) altKeyHeldRef.current = false;
+      pressedKeysRef.current.delete(e.key.toLowerCase());
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 2) rightMouseHeldRef.current = true;
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button === 2) rightMouseHeldRef.current = false;
+    };
+
+    const onBlur = () => {
+      pressedKeysRef.current.clear();
+      rightMouseHeldRef.current = false;
+      altKeyHeldRef.current = false;
+    };
+
+    const onZoomStep = (ev: Event) => {
+      const custom = ev as CustomEvent<{ direction: 'in' | 'out' }>;
+      isAnimatingRef.current = false;
+      applyZoomFactor(custom.detail?.direction === 'in' ? 0.82 : 1.22);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('trigger-zoom-step', onZoomStep);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('trigger-zoom-step', onZoomStep);
+    };
+  }, [camera, orbitControlsRef]);
 
   // Persist camera position & target whenever user finishes moving, orbiting, panning, or zooming
   useEffect(() => {
@@ -323,10 +502,6 @@ export function CameraController({
 
     const onStart = () => {
       isAnimatingRef.current = false;
-      // Note: Do NOT call onResetTo3D() here. In Top, Front, Side, and other planar views,
-      // the camera is configured for 2D panning and zooming only (orbit rotation disabled).
-      // Panning or zooming within Top/Front/Side must maintain the planar orientation.
-      // Switching back to 3D Orbit is done deliberately via Isometric / 3D Orbit controls.
     };
 
     controls.addEventListener('start', onStart);
@@ -335,40 +510,87 @@ export function CameraController({
     };
   }, [orbitControlsRef]);
 
-  // Per-frame smooth interpolation loop
-  useFrame(() => {
-    if (!isAnimatingRef.current || !orbitControlsRef.current) return;
+  // Per-frame smooth interpolation + 60fps keyboard fly & arrow navigation
+  useFrame((_, delta) => {
+    const controls = orbitControlsRef.current;
+    if (!controls) return;
+
+    // 1. Handle active camera flight / keyboard panning
+    const keys = pressedKeysRef.current;
+    if (keys.size > 0) {
+      const state = useEditorStore.getState();
+      if (!state.cameraOrbitLocked && !state.isDraggableDragging) {
+        const flyActive = state.viewportNavMode === 'fly' || rightMouseHeldRef.current || altKeyHeldRef.current;
+        const dt = Math.min(delta, 0.05);
+        const dist = Math.max(0.6, camera.position.distanceTo(controls.target || new THREE.Vector3()));
+        const speed = Math.min(28, Math.max(1.2, dist * 0.9)) * (keys.has('shift') ? 2.4 : 1) * dt;
+
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward).normalize();
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+        const camUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+        const worldUp = new THREE.Vector3(0, 0, 1);
+
+        const move = new THREE.Vector3();
+
+        if (flyActive) {
+          if (keys.has('w')) move.addScaledVector(forward, speed);
+          if (keys.has('s')) move.addScaledVector(forward, -speed);
+          if (keys.has('d')) move.addScaledVector(right, speed);
+          if (keys.has('a')) move.addScaledVector(right, -speed);
+          if (keys.has('e')) move.addScaledVector(worldUp, speed);
+          if (keys.has('q')) move.addScaledVector(worldUp, -speed);
+        }
+
+        // Arrow keys & PageUp/PageDown always navigate
+        if (keys.has('arrowup')) move.addScaledVector(flyActive ? forward : camUp, speed);
+        if (keys.has('arrowdown')) move.addScaledVector(flyActive ? forward : camUp, -speed);
+        if (keys.has('arrowright')) move.addScaledVector(right, speed);
+        if (keys.has('arrowleft')) move.addScaledVector(right, -speed);
+        if (keys.has('pageup')) move.addScaledVector(worldUp, speed);
+        if (keys.has('pagedown')) move.addScaledVector(worldUp, -speed);
+
+        if (move.lengthSq() > 0) {
+          isAnimatingRef.current = false;
+          camera.position.add(move);
+          if (controls.target) controls.target.add(move);
+          controls.update();
+        }
+      }
+    }
+
+    // 2. Smooth animated transitions
+    if (!isAnimatingRef.current) return;
 
     const elapsed = (performance.now() - animStartTimeRef.current) / (animDuration * 1000);
     if (elapsed >= 1) {
       camera.position.copy(targetPosRef.current);
-      if (orbitControlsRef.current?.target) {
-        orbitControlsRef.current.target.copy(targetLookRef.current);
+      if (controls.target) {
+        controls.target.copy(targetLookRef.current);
       }
       camera.up.copy(targetUpRef.current);
-      if (orbitControlsRef.current?.object) {
-        orbitControlsRef.current.object.up.copy(targetUpRef.current);
+      if (controls.object) {
+        controls.object.up.copy(targetUpRef.current);
       }
       camera.lookAt(targetLookRef.current);
-      orbitControlsRef.current.update();
+      controls.update();
       isAnimatingRef.current = false;
       return;
     }
 
     // Cubic ease-out
-    const t = elapsed;
-    const progress = 1 - Math.pow(1 - t, 3);
+    const progress = 1 - Math.pow(1 - elapsed, 3);
 
     camera.position.lerpVectors(startPosRef.current, targetPosRef.current, progress);
-    if (orbitControlsRef.current?.target) {
-      orbitControlsRef.current.target.lerpVectors(startTargetRef.current, targetLookRef.current, progress);
+    if (controls.target) {
+      controls.target.lerpVectors(startTargetRef.current, targetLookRef.current, progress);
     }
     camera.up.lerpVectors(startUpRef.current, targetUpRef.current, progress).normalize();
-    if (orbitControlsRef.current?.object) {
-      orbitControlsRef.current.object.up.copy(camera.up);
+    if (controls.object) {
+      controls.object.up.copy(camera.up);
     }
-    camera.lookAt(orbitControlsRef.current.target || targetLookRef.current);
-    orbitControlsRef.current.update();
+    camera.lookAt(controls.target || targetLookRef.current);
+    controls.update();
   });
 
   return null;

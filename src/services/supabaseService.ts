@@ -7,6 +7,7 @@ export interface ProjectData {
   assets: any[];
   scenes?: Record<string, any>;
   activeSceneId?: string;
+  publishedHtml?: string;
 }
 
 export class SupabaseService {
@@ -146,42 +147,91 @@ export class SupabaseService {
   }
 
   /**
-   * Publishes the compiled HTML to the local backend and registers the configuration in Supabase.
+   * Verifies that a published WebAR URL responds with HTTP 200 HTML containing an AR scene.
+   */
+  static async verifyPublishedUrl(url: string): Promise<{ ok: boolean; status: number; reason?: string }> {
+    try {
+      const response = await fetch(url, { method: 'GET', cache: 'no-store' });
+      if (!response.ok) {
+        return { ok: false, status: response.status, reason: `HTTP ${response.status} from ${url}` };
+      }
+      const ct = (response.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('text/html')) {
+        return { ok: false, status: response.status, reason: `Unexpected content-type: ${ct || 'unknown'}` };
+      }
+      const html = await response.text();
+      if (!html.includes('<a-scene') && !html.includes('aframe')) {
+        return { ok: false, status: response.status, reason: 'Published route did not serve compiled WebAR scene HTML' };
+      }
+      return { ok: true, status: response.status };
+    } catch (err: any) {
+      return { ok: false, status: 0, reason: err?.message || 'Network verification failed' };
+    }
+  }
+
+  /**
+   * Publishes the compiled HTML to the backend (disk + SQLite), backs up project & HTML in Supabase when configured,
+   * and verifies the resulting live URL responds with HTTP 200 WebAR HTML.
    */
   static async publishProject(
     projectId: string,
     projectName: string,
     projectData: ProjectData,
     htmlContent: string
-  ): Promise<{ url: string; publishedProjectId: string }> {
-    // 1. Persist the project configuration to Supabase first for re-publishing/persistence
+  ): Promise<{ url: string; publishedProjectId: string; supabaseSynced: boolean; verified: boolean }> {
+    let supabaseSynced = false;
+    let supabaseError: string | null = null;
+
+    // 1. Back up full project + compiled HTML in Supabase if configured
     if (supabase) {
-      await this.saveProject(projectId, projectName, projectData);
-    }
-
-    // 2. Try posting to local Express server if active
-    let finalPath = `/papar/${projectId}`;
-    try {
-      const response = await fetch('/api/publish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: projectId, html: htmlContent })
-      });
-
-      if (response.ok) {
-        const { url: publishedPath } = await response.json();
-        finalPath = publishedPath;
-      } else {
-        console.warn('Backend publish endpoint returned non-OK status, falling back to client-side path');
+      try {
+        await this.saveProject(projectId, projectName, {
+          ...projectData,
+          publishedHtml: htmlContent,
+        });
+        supabaseSynced = true;
+      } catch (err: any) {
+        supabaseError = err?.message || 'Supabase backup failed';
+        console.warn('Supabase publish backup warning:', supabaseError);
       }
-    } catch (err) {
-      console.warn('Backend publish endpoint unavailable, falling back to client-side path:', err);
     }
 
-    const url = `${window.location.origin}${finalPath}`;
+    // 2. Publish to backend server (writes disk cache + SQLite published_experiences)
+    const response = await fetch('/api/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: projectId, html: htmlContent })
+    });
+
+    if (!response.ok) {
+      let serverMsg = `Server publish failed (${response.status})`;
+      try {
+        const errBody = await response.json();
+        if (errBody?.error) serverMsg = errBody.error;
+      } catch {
+        // Ignore parse error
+      }
+      if (supabaseSynced) {
+        throw new Error(`${serverMsg} (Project snapshot was backed up to Supabase, but live edge route could not be written.)`);
+      }
+      throw new Error(serverMsg);
+    }
+
+    const payload = await response.json();
+    const publishedPath = payload?.url || `/s/${projectId}`;
+    const url = `${window.location.origin}${publishedPath}`;
+
+    // 3. Live HTTP 200 HTML verification check
+    const verification = await this.verifyPublishedUrl(url);
+    if (!verification.ok) {
+      throw new Error(`Published link verification failed: ${verification.reason || `HTTP ${verification.status}`}`);
+    }
+
     return {
       url,
-      publishedProjectId: projectId
+      publishedProjectId: projectId,
+      supabaseSynced,
+      verified: true,
     };
   }
 }

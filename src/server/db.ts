@@ -43,6 +43,14 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);
+
+  CREATE TABLE IF NOT EXISTS published_experiences (
+    id TEXT PRIMARY KEY,
+    html TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 
 // Seed or sync admin account only when configured via server environment variables

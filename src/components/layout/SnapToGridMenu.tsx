@@ -634,17 +634,24 @@ export function SnapToGridMenu({
             type="button"
             onClick={handleToggleMasterSnap}
             className={cn(
-              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-l-xl text-xs font-bold transition-all cursor-pointer active:scale-95 border",
+              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-l-lg text-[11px] font-semibold transition-all cursor-pointer active:scale-95 border",
               gridSnapEnabled || surfaceSnapEnabled
-                ? "bg-cyan-600/25 text-cyan-400 border-cyan-500/40 shadow-sm shadow-cyan-500/20"
-                : "bg-[#16161a]/90 text-gray-300 hover:text-white border-[#2A2A30] hover:border-cyan-500/40"
+                ? (t.isLight
+                    ? "bg-[#EFF6FF] text-[#1D4ED8] border-[#93C5FD]"
+                    : "bg-[#2563EB]/20 text-[#93C5FD] border-[#3B82F6]/45")
+                : (t.isLight
+                    ? "bg-white text-[#334155] hover:text-[#0F172A] border-[#CBD5E1] hover:border-[#93C5FD]"
+                    : "bg-[#161D2E] text-[#CBD5E1] hover:text-white border-[#232C40] hover:border-[#3B82F6]/40")
             )}
             title={gridSnapEnabled ? `Snap-to-Grid: Active (${gridSnapIncrement >= 1 ? `${gridSnapIncrement}m` : `${Math.round(gridSnapIncrement * 100)}cm`})` : "Enable Snap-to-Grid [G]"}
           >
-            <Magnet size={14} className={cn(gridSnapEnabled || surfaceSnapEnabled ? "text-cyan-400 animate-pulse" : "text-gray-400")} />
+            <Magnet size={13} className={cn(gridSnapEnabled || surfaceSnapEnabled ? t.brandIcon : t.textMuted)} />
             <span className="hidden sm:inline">Snap</span>
             {gridSnapEnabled && (
-              <span className="text-[10px] px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-300 font-mono">
+              <span className={cn(
+                "text-[10px] px-1 py-0.2 rounded font-mono",
+                t.isLight ? "bg-[#DBEAFE] text-[#1E40AF]" : "bg-[#2563EB]/25 text-[#93C5FD]"
+              )}>
                 {gridSnapIncrement >= 1 ? `${gridSnapIncrement}m` : `${Math.round(gridSnapIncrement * 100)}cm`}
               </span>
             )}
@@ -655,11 +662,15 @@ export function SnapToGridMenu({
             type="button"
             onClick={toggleDropdown}
             className={cn(
-              "px-1.5 py-1.5 rounded-r-xl border-y border-r text-xs transition-all cursor-pointer active:scale-95",
+              "px-1.5 py-1.5 rounded-r-lg border-y border-r text-xs transition-all cursor-pointer active:scale-95",
               gridSnapEnabled || surfaceSnapEnabled
-                ? "bg-cyan-600/30 text-cyan-300 border-cyan-500/40"
-                : "bg-[#16161a]/90 text-gray-400 hover:text-white border-[#2A2A30] hover:border-cyan-500/40",
-              isOpen ? "bg-cyan-500/30 text-white border-cyan-400" : ""
+                ? (t.isLight
+                    ? "bg-[#DBEAFE]/70 text-[#1D4ED8] border-[#93C5FD]"
+                    : "bg-[#2563EB]/25 text-[#93C5FD] border-[#3B82F6]/45")
+                : (t.isLight
+                    ? "bg-white text-[#475569] hover:text-[#0F172A] border-[#CBD5E1] hover:border-[#93C5FD]"
+                    : "bg-[#161D2E] text-[#94A3B8] hover:text-white border-[#232C40] hover:border-[#3B82F6]/40"),
+              isOpen ? (t.isLight ? "bg-[#1D4ED8] text-white border-[#1D4ED8]" : "bg-[#2563EB] text-white border-[#3B82F6]") : ""
             )}
             title="Open Snap-to-Grid Options & Alignment Settings"
           >

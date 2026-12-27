@@ -17,7 +17,9 @@ import { FaceStickerInspectorSection } from './FaceStickerInspectorSection';
 import { FaceStudioInspectorSection } from './FaceStudioInspectorSection';
 import { ScenePropertiesPanel } from './ScenePropertiesPanel';
 import { FloatingInspectorFlyout } from './FloatingInspectorFlyout';
+import { MindARFilterControls } from './MindARFilterControls';
 import { FACE_LANDMARK_LIST } from '../../lib/face/faceLandmarks';
+import { MODEL_ORIENTATION_OPTIONS } from '../../lib/PivotNormalizationService';
 
 function cubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
   let low = 0;
@@ -3486,6 +3488,10 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                     </div>
                   )}
 
+                  {(settings.trackingMode || 'image') === 'image' && (
+                    <MindARFilterControls />
+                  )}
+
                   {settings.trackingMode === 'face' && (
                     <FaceStudioInspectorSection />
                   )}
@@ -3645,7 +3651,7 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   objectSubPanel === 'submesh'
                     ? 'Sub-Mesh'
                     : objectSubPanel === 'material'
-                      ? 'Material & Style'
+                      ? (obj!.type === 'imageTarget' ? 'AR Target & Tracking' : 'Material & Style')
                       : objectSubPanel === 'behavior'
                         ? 'AR Behavior'
                         : objectSubPanel === 'animation'
@@ -3659,7 +3665,8 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                 subtitle={obj!.name || 'Selected object'}
                 icon={
                   objectSubPanel === 'submesh' ? <Box size={14} className="text-sky-400" />
-                    : objectSubPanel === 'material' ? <Palette size={14} className="text-indigo-400" />
+                    : objectSubPanel === 'material'
+                      ? (obj!.type === 'imageTarget' ? <ImageIcon size={14} className="text-blue-400" /> : <Palette size={14} className="text-indigo-400" />)
                       : objectSubPanel === 'behavior' ? <Sparkles size={14} className="text-amber-400" />
                         : objectSubPanel === 'animation' ? <Layers size={14} className="text-purple-400" />
                           : objectSubPanel === 'interactions' ? <Zap size={14} className="text-blue-400" />
@@ -4417,6 +4424,67 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   </div>
                 )}
 
+                {/* Model Up-Axis Orientation Override */}
+                {obj.type === 'model' && (
+                  <div className={cn(
+                    "p-2 rounded-lg border flex flex-col gap-1.5",
+                    editorTheme === 'light'
+                      ? "bg-black/[0.03] border-black/[0.08]"
+                      : "bg-white/[0.03] border-white/[0.08]"
+                  )}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn(
+                        "text-[10px] font-medium",
+                        editorTheme === 'light' ? "text-zinc-700" : "text-zinc-300"
+                      )}>
+                        Up-Axis Alignment
+                      </span>
+                      <button
+                        type="button"
+                        disabled={obj.locked}
+                        onClick={() => {
+                          updateObject(obj.id, {
+                            rotation: [0, 0, obj.rotation[2] ?? 0],
+                            properties: {
+                              ...obj.properties,
+                              modelOrientationMode: 'auto',
+                            },
+                          });
+                          addToast('Model aligned upright to scene +Z up', 'success', 'Orientation');
+                        }}
+                        className="text-[10px] font-medium text-blue-400 hover:text-blue-300 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                        title="Reset X/Y tilt and align upright to the scene vertical axis (+Z)"
+                      >
+                        Align Upright
+                      </button>
+                    </div>
+                    <select
+                      value={obj.properties?.modelOrientationMode || 'auto'}
+                      disabled={obj.locked}
+                      onChange={(e) => {
+                        updateObject(obj.id, {
+                          properties: {
+                            ...obj.properties,
+                            modelOrientationMode: e.target.value,
+                          },
+                        });
+                      }}
+                      className={cn(
+                        "w-full rounded-md border px-2 py-1.5 text-[10px] outline-none cursor-pointer transition-colors disabled:opacity-50",
+                        editorTheme === 'light'
+                          ? "bg-white border-zinc-300 text-zinc-900"
+                          : "bg-[#12131a] border-white/10 text-zinc-100"
+                      )}
+                    >
+                      {MODEL_ORIENTATION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {/* Reset Transform & One-Click Fit to Target */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -4500,9 +4568,17 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
             },
             {
               id: 'material',
-              title: 'Material & Style',
-              value: `${obj.type} · ${obj.properties?.color ? String(obj.properties.color) : 'Default'}`,
-              preview: (
+              title: obj.type === 'imageTarget' ? 'AR Target & Tracking' : 'Material & Style',
+              value: obj.type === 'imageTarget'
+                ? ((obj.properties?.targetType || settings.trackingMode || 'image') === 'image'
+                    ? `CF ${obj.properties?.filterMinCF ?? 0.0001} · β ${obj.properties?.filterBeta ?? 0.001} · Miss ${obj.properties?.missTolerance ?? 5}`
+                    : `${obj.properties?.targetType || settings.trackingMode} target`)
+                : `${obj.type} · ${obj.properties?.color ? String(obj.properties.color) : 'Default'}`,
+              preview: obj.type === 'imageTarget' ? (
+                <div className={cn("w-6 h-6 rounded-md border flex items-center justify-center shrink-0", cardBg)}>
+                  <ImageIcon size={12} className="text-blue-400" />
+                </div>
+              ) : (
                 <div
                   className="w-6 h-6 rounded-md border border-white/15 shrink-0"
                   style={{ backgroundColor: swatchColor }}
@@ -4602,6 +4678,11 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   );
                 })}
               </div>
+              {obj.type === 'imageTarget' && (obj.properties?.targetType || settings.trackingMode || 'image') === 'image' && (
+                <div className="pt-2">
+                  <MindARFilterControls targetId={obj.id} />
+                </div>
+              )}
             </div>
           );
         })()}
@@ -9834,13 +9915,14 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                         Head Depth Occluder
                       </label>
 
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
                         {[
-                          { id: 'default', name: 'MindAR Occluder', desc: 'Native face depth shell' },
-                          { id: 'sparkarRealistic', name: 'Cranial Shell', desc: 'Studio bust occlusion' },
+                          { id: 'sparkarRealistic', name: 'Full-Head Shell', desc: 'Matched editor & phone depth mask' },
                           { id: 'none', name: 'Disabled', desc: 'No depth masking' },
                         ].map(oOption => {
-                          const activeOccluder = settings.faceOccluderType || 'default';
+                          const activeOccluder = settings.showFaceOccluder === false || settings.faceOccluderType === 'none'
+                            ? 'none'
+                            : 'sparkarRealistic';
                           const isSelected = activeOccluder === oOption.id;
                           return (
                             <button
@@ -9869,43 +9951,12 @@ export function InspectorPanel({ width, onClose }: { width?: number; onClose?: (
                   </div>
                 )}
                 
-                {/* Advanced MindAR Tracking Settings */}
-                <div className="flex flex-col gap-2 border-t border-[#222] pt-3">
-                  <span className="text-[9px] font-bold text-[#888] uppercase tracking-wider">Advanced MindAR Filters</span>
-                  
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[9px] text-[#666]">Filter Min CF (Jitter Reduction)</label>
-                    <input 
-                      type="number" 
-                      step="0.0001"
-                      value={obj.properties.filterMinCF ?? 0.0001}
-                      onChange={(e) => handlePropertyChange('filterMinCF', parseFloat(e.target.value))}
-                      className="bg-[#0A0A0A] text-[9px] font-mono p-1.5 rounded w-full border border-[#222] focus:border-blue-500 text-white outline-none"
-                    />
+                {/* Advanced MindAR Image Tracking Filters */}
+                {(obj.properties.targetType || settings.trackingMode || 'image') === 'image' && (
+                  <div className="pt-1">
+                    <MindARFilterControls targetId={obj.id} />
                   </div>
-                  
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[9px] text-[#666]">Filter Beta (Speed vs Accuracy)</label>
-                    <input 
-                      type="number" 
-                      step="0.001"
-                      value={obj.properties.filterBeta ?? 0.001}
-                      onChange={(e) => handlePropertyChange('filterBeta', parseFloat(e.target.value))}
-                      className="bg-[#0A0A0A] text-[9px] font-mono p-1.5 rounded w-full border border-[#222] focus:border-blue-500 text-white outline-none"
-                    />
-                  </div>
-                  
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[9px] text-[#666]">Miss Tolerance (Frames before lost)</label>
-                    <input 
-                      type="number" 
-                      step="1"
-                      value={obj.properties.missTolerance ?? 5}
-                      onChange={(e) => handlePropertyChange('missTolerance', parseInt(e.target.value, 10))}
-                      className="bg-[#0A0A0A] text-[9px] font-mono p-1.5 rounded w-full border border-[#222] focus:border-blue-500 text-white outline-none"
-                    />
-                  </div>
-                </div>
+                )}
               </div>
             )}
 
